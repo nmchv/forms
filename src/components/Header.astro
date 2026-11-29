@@ -28,6 +28,9 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
   import { resolveAuth, signOut } from '../lib/auth';
   import { supabase } from '../lib/supabase';
   import { initiateSSO } from '../lib/sso';
+  import { initAvatarWidget } from '../lib/avatar';
+
+  initAvatarWidget();
 
   const controls = document.getElementById('auth-controls');
   const authBtn = document.getElementById('auth-btn');
