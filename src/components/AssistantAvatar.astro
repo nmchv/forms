@@ -1,0 +1,82 @@
+---
+// AssistantAvatar — кнопка ассистента в правом нижнем углу (серверный рендеринг).
+interface Props {
+  class?: string;
+}
+const { class: className = '' } = Astro.props;
+---
+<button
+  id="assistant-avatar"
+  class={`assistant-avatar ${className}`}
+  type="button"
+  aria-label="Открыть nmchv Assistant"
+  aria-expanded="false"
+  aria-controls="assistant-panel"
+>
+  <span class="assistant-avatar-mark" aria-hidden="true">A</span>
+  <span class="assistant-badge" id="assistant-badge" hidden>0</span>
+</button>
+
+<style>
+  #assistant-avatar {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 1000;
+    width: 56px;
+    height: 56px;
+    border: none;
+    border-radius: 50%;
+    background: var(--color-accent);
+    color: var(--on-accent);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 1.25rem;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  }
+  #assistant-avatar:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--glow);
+  }
+  #assistant-avatar:active {
+    transform: scale(0.94);
+  }
+  #assistant-avatar:focus-visible {
+    outline: var(--ring);
+    outline-offset: 2px;
+  }
+  #assistant-avatar.assistant-avatar--notify {
+    animation: assistant-pulse 2s ease-out infinite;
+  }
+  .assistant-badge {
+    position: absolute;
+    top: 6px;
+    right: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--color-danger);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    line-height: 1;
+  }
+  @keyframes assistant-pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-danger) 55%, transparent); }
+    70%, 100% { box-shadow: 0 0 0 8px transparent; }
+  }
+  @media (max-width: 520px) {
+    #assistant-avatar {
+      bottom: 16px;
+      right: 16px;
+      width: 48px;
+      height: 48px;
+      font-size: 1.1rem;
+    }
+  }
+</style>
