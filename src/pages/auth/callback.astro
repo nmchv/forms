@@ -84,12 +84,16 @@ import Layout from '../../layouts/Base.astro';
           refresh_token: refreshToken,
         });
 
+        console.error('[Callback] setSession result:', { error, hasSession: !!data.session, userId: data.session?.user?.id });
+
         if (error || !data.session?.user) {
           fail('Не удалось установить сессию на формы.', error?.message || 'Сессия не валидна.');
           return;
         }
 
         const { data: { user }, error: userError } = await supabase.auth.getUser();
+        console.error('[Callback] getUser result:', { userError, userId: user?.id, sessionUserId: data.session.user.id });
+
         if (userError || !user || user.id !== data.session.user.id) {
           fail('Сессия не прошла проверку.', 'Попробуйте войти ещё раз.');
           return;

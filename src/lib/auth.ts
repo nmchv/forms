@@ -93,6 +93,10 @@ async function fetchRole(userId: string) {
 export async function resolveAuth(): Promise<AuthResult> {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession();
 
+  if (sessionError) {
+    console.error('[Auth] getSession error:', sessionError);
+  }
+
   if (sessionError || !session?.user) {
     return {
       status: 'unauthenticated',
@@ -103,6 +107,10 @@ export async function resolveAuth(): Promise<AuthResult> {
   }
 
   const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+  if (userError) {
+    console.error('[Auth] getUser error:', userError);
+  }
 
   if (userError || !user) {
     return {
