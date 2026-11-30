@@ -37,7 +37,11 @@ const {
     </main>
     <Footer />
     <AssistantWidget />
-    <script type="module" src="/src/lib/assistant-ui.ts"></script>
+    <script is:inline>
+      window.SUPABASE_URL = import.meta.env.PUBLIC_SUPABASE_URL;
+      window.SUPABASE_ANON_KEY = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+    </script>
+    <script is:inline src="/assistant-ui.js"></script>
     <script>
       const reveal = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
       let previousScrollY = window.scrollY;
