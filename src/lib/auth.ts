@@ -30,23 +30,69 @@ async function fetchProfile(userId: string) {
     .select('username, display_name')
     .eq('id', userId)
     .maybeSingle();
-  if (error) return { profile: null, error: error.message };
+
+  if (error) {
+    return { profile: null, error: error.message };
+  }
+
   return { profile: data ?? null, error: null };
 }
 
 async function fetchRole(userId: string) {
+  // 1. Сначала проверяем, является ли пользователь главным супер-администратором.
+  const { data: superAdmin, error: superAdminError } = await supabase
+    .from('super_admin_accounts')
+    .select('user_id')
+    .eq('singleton', true)
+    .maybeSingle();
+
+  if (superAdminError) {
+    return { role: null, missing: false, error: superAdminError.message };
+  }
+
+  if (superAdmin?.user_id === userId) {
+    return {
+      role: 'super_admin' as UserRole,
+      missing: false,
+      error: null,
+    };
+  }
+
+  // 2. Если пользователь не супер-администратор, получаем его центральную роль.
   const { data, error } = await supabase
-    .from('tutor_user_roles')
+    .from('user_roles')
     .select('role')
     .eq('user_id', userId)
     .maybeSingle();
-  if (error) return { role: null, missing: false, error: error.message };
-  if (!data) return { role: null, missing: true, error: null };
-  return { role: (data.role as UserRole) ?? null, missing: false, error: null };
+
+  if (error) {
+    return { role: null, missing: false, error: error.message };
+  }
+
+  if (!data) {
+    return { role: null, missing: true, error: null };
+  }
+
+  const allowedRoles: UserRole[] = ['student', 'teacher', 'super_admin'];
+
+  if (!allowedRoles.includes(data.role as UserRole)) {
+    return {
+      role: null,
+      missing: false,
+      error: `Неизвестная роль пользователя: ${data.role}`,
+    };
+  }
+
+  return {
+    role: data.role as UserRole,
+    missing: false,
+    error: null,
+  };
 }
 
 export async function resolveAuth(): Promise<AuthResult> {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+
   if (sessionError || !session?.user) {
     return {
       status: 'unauthenticated',
@@ -57,6 +103,7 @@ export async function resolveAuth(): Promise<AuthResult> {
   }
 
   const { data: { user }, error: userError } = await supabase.auth.getUser();
+
   if (userError || !user) {
     return {
       status: 'expired',
@@ -67,6 +114,7 @@ export async function resolveAuth(): Promise<AuthResult> {
   }
 
   const { profile, error: profileError } = await fetchProfile(user.id);
+
   if (profileError) {
     return {
       status: 'authenticated',
@@ -77,6 +125,7 @@ export async function resolveAuth(): Promise<AuthResult> {
   }
 
   const { role, missing, error: roleError } = await fetchRole(user.id);
+
   if (roleError) {
     return {
       status: 'authenticated',
