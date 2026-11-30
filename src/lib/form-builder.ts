@@ -751,7 +751,7 @@ export function initFormBuilder() {
     if (result.status === 'expired') return showGate('Сессия истекла. Войдите ещё раз.', { href: '/login', label: 'Войти' });
     if (!result.user) return showGate('Не удалось определить пользователя.');
     if (result.code !== 'none') return showGate(result.error || 'Ошибка загрузки данных.');
-    if (result.user.role !== 'tutor' && result.user.role !== 'admin') {
+    if (result.user.role !== 'teacher' && result.user.role !== 'super_admin') {
       return showGate('Создание форм доступно только учителям и суперадминам.', { href: '/', label: 'На главную' });
     }
 

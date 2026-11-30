@@ -39,8 +39,8 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
   const createLink = document.querySelector<HTMLElement>('a[data-nav="create"]');
 
   const roleLabels: Record<string, string> = {
-    admin: 'Суперадмин',
-    tutor: 'Учитель',
+    super_admin: 'Суперадмин',
+    teacher: 'Учитель',
     student: 'Ученик',
   };
 
@@ -65,7 +65,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
 
     if (user) {
       if (userRoleEl) userRoleEl.textContent = roleMissing ? 'Роль не назначена' : (roleLabels[user.role] ?? 'Ученик');
-      setCreateVisible(user.role === 'tutor' || user.role === 'admin');
+      setCreateVisible(user.role === 'teacher' || user.role === 'super_admin');
     } else {
       setCreateVisible(false);
     }

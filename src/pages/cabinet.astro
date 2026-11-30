@@ -54,7 +54,7 @@ import Layout from '../layouts/Base.astro';
     const usernameDisplay = document.getElementById('username-display') as HTMLInputElement;
     const logoutBtn = document.getElementById('logout-btn');
 
-    const roleLabels = { student: 'Ученик', tutor: 'Учитель', admin: 'Суперадмин' } as const;
+    const roleLabels = { student: 'Ученик', teacher: 'Учитель', super_admin: 'Суперадмин' } as const;
 
     function showState(text: string) {
       loading.hidden = true;
