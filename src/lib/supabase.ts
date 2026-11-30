@@ -16,7 +16,7 @@ export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKe
   },
 });
 
-export type UserRole = 'student' | 'tutor' | 'admin';
+export type UserRole = 'student' | 'teacher' | 'super_admin';
 
 export interface SessionUser {
   id: string;
