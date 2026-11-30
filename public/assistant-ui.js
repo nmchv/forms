@@ -1,10 +1,14 @@
 // nmchv Assistant — клиентская логика интерфейса (самодостаточный JS).
 (function () {
-  var SUPABASE_URL = window.SUPABASE_URL || '';
-  var SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || '';
+  var SUPABASE_URL = window.SUPABASE_URL || 'https://auaespbjskmbmaylnevr.supabase.co';
+  var SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'sb_publishable_LW6x33mJYfznN5VMzO0Qlg_bMpazVVC';
   var AVATAR_ID = 'assistant-avatar';
   var PANEL_ID = 'assistant-panel';
   var BADGE_ID = 'assistant-badge';
+
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    console.warn('[nmchv Assistant] Supabase URL или ANON_KEY не заданы. Проверьте PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
+  }
 
   function supabaseRpc(functionName, params) {
     return fetch(SUPABASE_URL + '/rest/v1/rpc/' + functionName, {
@@ -18,6 +22,9 @@
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.statusText); });
       return r.json();
+    }).catch(function (err) {
+      console.error('[nmchv Assistant] RPC ' + functionName + ' ошибка:', err);
+      throw err;
     });
   }
 
