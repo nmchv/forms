@@ -3,20 +3,23 @@ interface Props {}
 const forms = [
   {
     title: 'Анкета ученика',
-    desc: 'Краткая анкета для знакомства: имя, класс, интересы.',
-    href: '/forms',
+    desc: 'Вопросы без оценки. Ответы участников увидит автор.',
+    href: '/forms?kind=form',
+    action: 'Создать анкету',
     art: '<svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="140" rx="8" fill="var(--color-background)"/><path d="M20 40h160v80H20z" stroke="var(--color-border)" stroke-width="1"/><circle cx="40" cy="50" r="4" fill="var(--color-accent)"/><circle cx="70" cy="80" r="4" fill="var(--color-accent)"/><circle cx="100" cy="100" r="4" fill="var(--color-accent)"/><path d="M130 40Q160 40 160 70Q160 100 130 100" stroke="var(--color-accent)" stroke-width="2" fill="none"/></svg>',
   },
   {
     title: 'Тест по предмету',
-    desc: 'Проверка знаний с автоматическим подсчётом баллов.',
-    href: '/forms',
+    desc: 'Баллы, правильные ответы после сдачи и таймер.',
+    href: '/forms?kind=test',
+    action: 'Создать тест',
     art: '<svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="140" rx="8" fill="var(--color-background)"/><path d="M20 40h160v80H20z" stroke="var(--color-border)" stroke-width="1"/><rect x="40" y="60" width="24" height="24" stroke="var(--color-accent)" stroke-width="2" fill="none"/><rect x="70" y="80" width="24" height="24" stroke="var(--color-accent)" stroke-width="2" fill="none"/><rect x="100" y="100" width="24" height="24" stroke="var(--color-accent)" stroke-width="2" fill="none"/><path d="M52 72L58 78L66 70" stroke="var(--color-accent)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   },
   {
     title: 'Опрос обратной связи',
     desc: 'Сбор отзывов от учеников и родителей.',
     href: '/cabinet',
+    action: 'Открыть форму',
     art: '<svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="140" rx="8" fill="var(--color-background)"/><path d="M20 40h160v80H20z" stroke="var(--color-border)" stroke-width="1"/><circle cx="40" cy="60" r="8" fill="none" stroke="var(--color-accent)" stroke-width="2"/><circle cx="100" cy="80" r="6" fill="none" stroke="var(--color-accent)" stroke-width="2"/><circle cx="160" cy="100" r="4" fill="none" stroke="var(--color-accent)" stroke-width="2"/><path d="M40 80Q80 110 100 80Q120 50 140 80" stroke="var(--color-accent)" stroke-width="2" fill="none"/></svg>',
   },
 ];
@@ -26,7 +29,7 @@ const forms = [
     <div class="section-head" data-reveal style="--d:60ms">
       <span class="section-index">01</span>
       <h2 id="forms-title">Формы</h2>
-      <p>Выберите форму, заполните её и отправьте ответы.</p>
+      <p>Выберите, что нужно: анкета, тест или обратная связь.</p>
     </div>
 
     <div class="forms-grid">
@@ -42,7 +45,7 @@ const forms = [
             </div>
             <h3>{f.title}</h3>
             <p>{f.desc}</p>
-            <a href={f.href} class="go">Открыть форму<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+            <a href={f.href} class="go">{f.action}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
           </div>
         </article>
       ))}

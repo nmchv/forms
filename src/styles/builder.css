@@ -48,7 +48,7 @@
   cursor: pointer;
 }
 .fb-switch button[aria-pressed='true'] { background: var(--color-surface); color: var(--color-text-primary); box-shadow: 0 1px 4px rgb(0 0 0 / 0.18); }
-.fb-save { min-height: 42px; min-width: 190px; }
+.fb-save { min-height: 42px; min-width: 170px; }
 
 /* ---------- Сетка ---------- */
 .fb-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; padding-top: 28px; }
@@ -137,21 +137,28 @@ textarea.fb-input { resize: none; overflow: hidden; }
 
 /* ---------- Обложка формы ---------- */
 .fb-cover { border-top: 6px solid var(--color-accent); }
-.fb-kinds { margin: 24px 0 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.fb-kinds legend { padding: 0; margin-bottom: 10px; font-size: var(--fs-small); font-weight: 600; }
-.fb-kinds label { position: relative; display: flex; cursor: pointer; }
-.fb-kinds input { position: absolute; opacity: 0; pointer-events: none; }
-.fb-kinds span {
-  flex: 1; display: flex; flex-direction: column; gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border); border-radius: 10px;
-  line-height: 1.35;
+.fb-settings { margin-top: 14px; display: grid; gap: 8px; }
+.fb-settings h2 { font-size: 1rem; font-weight: 700; }
+.fb-setting-field { padding: 4px 0 8px 48px; display: grid; gap: 6px; justify-items: start; font-size: var(--fs-small); }
+.fb-setting-field label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fb-setting-field .fb-error { margin-top: 0; }
+.fb-datetime {
+  min-width: 0; max-width: 100%; height: 40px; padding: 0 10px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-background); color: var(--color-text-primary);
+  font: inherit; font-size: 1rem;
 }
-.fb-kinds b { font-size: var(--fs-small); font-weight: 700; }
-.fb-kinds small { font-size: 0.75rem; color: var(--color-text-secondary); }
-.fb-kinds label:hover span { border-color: var(--color-accent); }
-.fb-kinds input:checked + span { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
-.fb-kinds input:focus-visible + span { outline: 2px solid var(--color-accent-hover); outline-offset: 2px; }
+.fb-datetime[aria-invalid='true'], .fb-points[aria-invalid='true'] { border-color: var(--color-danger); }
+
+/* ---------- Правильные ответы ---------- */
+.fb-hint { font-size: 0.8rem; line-height: 1.5; color: var(--color-text-secondary); }
+.fb-answer-ghost + .fb-hint { margin-top: 8px; }
+.fb-correct { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--color-success); cursor: pointer; }
+.fb-option.is-correct .fb-input { border-bottom-color: var(--color-success); }
+.fb-accepted { margin-top: 14px; display: grid; gap: 6px; }
+.fb-accepted .fb-input { border-bottom-color: var(--color-success); }
+.fb-share { display: grid; gap: 10px; justify-self: stretch; justify-items: start; }
+.fb-share .field-input { justify-self: stretch; }
 
 /* ---------- Вопросы ---------- */
 .fb-questions { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -274,7 +281,7 @@ textarea.fb-input { resize: none; overflow: hidden; }
   .fb-rail h2, .fb-outline, .fb-rail-empty { display: none; }
 }
 @media (max-width: 720px) {
-  .fb-kinds, .fb-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fb-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .fb { --gutter: 16px; }
@@ -285,11 +292,11 @@ textarea.fb-input { resize: none; overflow: hidden; }
   .fb-switch { margin-right: auto; }
   .fb-switch button { padding: 0 9px; font-size: 0.8rem; }
   .fb-save { min-width: 0; padding: 0 14px; font-size: 0.85rem; }
-  .fb-wide { display: none; }
   .fb-q-head { flex-wrap: wrap; }
   .fb-select { flex: 1; }
   .fb-q-tools { width: 100%; justify-content: flex-end; }
   .fb-q-foot > .fb-link { width: 100%; }
+  .fb-setting-field { padding-left: 0; }
 }
 @media (max-width: 379px) {
   .fb-bar-inner { flex-wrap: wrap; }

@@ -1,0 +1,17 @@
+---
+import Layout from '../layouts/Base.astro';
+import '../styles/builder.css';
+import '../styles/live.css';
+---
+<Layout title="Анкета | Формы">
+  <div class="fb lv">
+    <div class="lv-list" id="lv-root">
+      <div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div>
+    </div>
+  </div>
+
+  <script>
+    import { initTake } from '../lib/take';
+    initTake();
+  </script>
+</Layout>

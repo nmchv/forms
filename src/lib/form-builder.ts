@@ -1,12 +1,10 @@
-// Конструктор новой формы: состояние, отрисовка, черновик в браузере, сохранение в Supabase.
+// Конструктор анкеты или теста: состояние, отрисовка, черновик в браузере, публикация.
 // Пользовательский текст попадает в DOM только через textContent / value (без innerHTML).
 import { resolveAuth } from './auth';
-import { supabase } from './supabase';
+import { $, el, plural } from './dom';
+import { copyButton, formLink, formatDate, rememberReturn, resultsLink, rpc, toLocalInput, type Kind, type QuestionType } from './live';
 
-type FormKind = 'survey' | 'quiz' | 'assessment' | 'feedback';
-type QuestionType = 'short_text' | 'long_text' | 'single_choice' | 'multiple_choice';
-
-interface Option { id: string; text: string }
+interface Option { id: string; text: string; correct: boolean }
 interface Question {
   id: string;
   type: QuestionType;
@@ -16,17 +14,19 @@ interface Question {
   required: boolean;
   points: number;
   options: Option[];
+  /** допустимые ответы на короткий вопрос теста, по одному на строку */
+  accepted: string;
 }
 interface Draft {
+  /** защищает от повторной публикации одной и той же формы */
+  requestId: string;
   title: string;
   description: string;
-  kind: FormKind;
+  closes: boolean;
+  closesAt: string;
+  timed: boolean;
+  minutes: number;
   questions: Question[];
-}
-/** Сохранение, прерванное на середине: что уже лежит в базе. */
-interface Pending {
-  formId: string;
-  questionIds: string[] | null;
 }
 
 const TYPE_LABELS: Record<QuestionType, string> = {
@@ -34,12 +34,6 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   long_text: 'Развёрнутый ответ',
   single_choice: 'Один вариант',
   multiple_choice: 'Несколько вариантов',
-};
-const KIND_LABELS: Record<FormKind, string> = {
-  survey: 'Опрос',
-  quiz: 'Тест',
-  assessment: 'Оценка знаний',
-  feedback: 'Обратная связь',
 };
 const ICONS = {
   up: 'M12 19V5M6 11l6-6 6 6',
@@ -51,36 +45,18 @@ const ICONS = {
 };
 
 const isChoice = (t: QuestionType) => t === 'single_choice' || t === 'multiple_choice';
-const isScored = (k: FormKind) => k === 'quiz' || k === 'assessment';
 const uid = () => Math.random().toString(36).slice(2, 10);
-const newOption = (text = ''): Option => ({ id: uid(), text });
-const emptyDraft = (): Draft => ({ title: '', description: '', kind: 'survey', questions: [] });
+const uuid = () => crypto.randomUUID();
+const newOption = (text = ''): Option => ({ id: uid(), text, correct: false });
+const emptyDraft = (): Draft => ({
+  requestId: uuid(), title: '', description: '', closes: false, closesAt: '', timed: false, minutes: 30, questions: [],
+});
 
 function newQuestion(type: QuestionType): Question {
   return {
     id: uid(), type, title: '', description: '', hasDescription: false, required: false, points: 1,
-    options: isChoice(type) ? [newOption(), newOption()] : [],
+    options: isChoice(type) ? [newOption(), newOption()] : [], accepted: '',
   };
-}
-
-function plural(n: number, one: string, few: string, many: string) {
-  const a = n % 10, b = n % 100;
-  if (a === 1 && b !== 11) return `${n} ${one}`;
-  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return `${n} ${few}`;
-  return `${n} ${many}`;
-}
-
-type Attrs = Record<string, string | boolean | number>;
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K, attrs: Attrs = {}, ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value === false) continue;
-    node.setAttribute(key, value === true ? '' : String(value));
-  }
-  node.append(...children);
-  return node;
 }
 
 function icon(path: string) {
@@ -94,9 +70,15 @@ function icon(path: string) {
   return svg;
 }
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
 export function initFormBuilder() {
+  const kind: Kind = new URLSearchParams(location.search).get('kind') === 'test' ? 'test' : 'form';
+  const isTest = kind === 'test';
+  const heading = isTest ? 'Новый тест' : 'Новая анкета';
+  document.title = `${heading} | Формы`;
+  document.querySelectorAll('[data-heading]').forEach((node) => { node.textContent = heading; });
+  $('fb-title').setAttribute('placeholder', isTest ? 'Название теста' : 'Название анкеты');
+  $('fb-limit-row').hidden = !isTest;
+
   const gate = $('fb-gate');
   const app = $('fb-app');
   const editor = $<HTMLFormElement>('fb-editor');
@@ -106,7 +88,6 @@ export function initFormBuilder() {
   const outline = $('fb-outline');
   const titleInput = $<HTMLTextAreaElement>('fb-title');
   const descInput = $<HTMLTextAreaElement>('fb-description');
-  const titleError = $('fb-title-error');
   const draftState = $('fb-draft-state');
   const saveBtn = $<HTMLButtonElement>('fb-save');
   const resetBtn = $<HTMLButtonElement>('fb-reset');
@@ -115,11 +96,13 @@ export function initFormBuilder() {
   const toast = $('fb-toast');
   const modeEdit = $<HTMLButtonElement>('fb-mode-edit');
   const modePreview = $<HTMLButtonElement>('fb-mode-preview');
-  const kindInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="fb-kind"]'));
+  const closesToggle = $<HTMLInputElement>('fb-closes');
+  const closesInput = $<HTMLInputElement>('fb-closes-at');
+  const timedToggle = $<HTMLInputElement>('fb-timed');
+  const minutesInput = $<HTMLInputElement>('fb-minutes');
 
   let userId = '';
   let draft = emptyDraft();
-  let pending: Pending | null = null;
   let saving = false;
   let showErrors = false;
   let persistTimer = 0;
@@ -127,19 +110,19 @@ export function initFormBuilder() {
   let undo: (() => void) | null = null;
 
   /* ---------- Черновик в браузере ---------- */
-  const storageKey = () => `forms-builder-draft:${userId}`;
-  const hasContent = () => !!(draft.title.trim() || draft.description.trim() || draft.questions.length);
+  const storageKey = () => `forms-builder-draft:${kind}:${userId}`;
+  const hasContent = () => !!(draft.title.trim() || draft.description.trim() || draft.questions.length || draft.closes || draft.timed);
 
   function persist() {
     clearTimeout(persistTimer);
     persistTimer = 0;
     try {
-      if (!hasContent() && !pending) {
+      if (!hasContent()) {
         localStorage.removeItem(storageKey());
         draftState.textContent = 'Черновик пока пуст';
         return;
       }
-      localStorage.setItem(storageKey(), JSON.stringify({ draft, pending }));
+      localStorage.setItem(storageKey(), JSON.stringify({ draft }));
       draftState.textContent = 'Копия сохранена в этом браузере';
     } catch {
       draftState.textContent = 'Браузер не сохраняет копию — не закрывайте страницу';
@@ -153,7 +136,6 @@ export function initFormBuilder() {
       const data = JSON.parse(raw);
       if (!data?.draft || !Array.isArray(data.draft.questions)) return;
       draft = { ...emptyDraft(), ...data.draft };
-      pending = data.pending ?? null;
     } catch {
       /* повреждённая копия: начинаем с чистого листа */
     }
@@ -174,15 +156,40 @@ export function initFormBuilder() {
       const filled = q.options.map((o) => o.text.trim()).filter(Boolean);
       if (filled.length < 2) return 'Заполните хотя бы два варианта ответа.';
       if (new Set(filled.map((t) => t.toLowerCase())).size !== filled.length) return 'Варианты ответа повторяются.';
+      if (isTest) {
+        const right = q.options.filter((o) => o.correct && o.text.trim()).length;
+        if (!right) return q.type === 'single_choice' ? 'Отметьте правильный вариант кружком слева.' : 'Отметьте правильные варианты галочками слева.';
+      }
     }
+    if (isTest && q.type === 'short_text' && !q.accepted.trim()) return 'Укажите правильный ответ.';
     return null;
   }
 
+  function closingError(): string | null {
+    if (!draft.closes) return null;
+    if (!draft.closesAt) return 'Укажите дату и время закрытия.';
+    return new Date(draft.closesAt).getTime() > Date.now() ? null : 'Дата и время закрытия должны быть в будущем.';
+  }
+  const limitError = () => (isTest && draft.timed && !(Number.isInteger(draft.minutes) && draft.minutes >= 1 && draft.minutes <= 600)
+    ? 'Укажите время от 1 до 600 минут.' : null);
+
+  function paintSlot(id: string, input: HTMLElement, message: string | null) {
+    const slot = $(id);
+    slot.hidden = !message;
+    slot.textContent = message ?? '';
+    input.setAttribute('aria-invalid', String(!!message));
+  }
+  function clearErrors() {
+    showErrors = false;
+    paintSlot('fb-title-error', titleInput, null);
+    paintSlot('fb-closes-error', closesInput, null);
+    paintSlot('fb-minutes-error', minutesInput, null);
+  }
+
   function paintErrors() {
-    const noTitle = !draft.title.trim();
-    titleError.hidden = !noTitle;
-    titleError.textContent = noTitle ? 'Введите название формы.' : '';
-    titleInput.setAttribute('aria-invalid', String(noTitle));
+    paintSlot('fb-title-error', titleInput, draft.title.trim() ? null : 'Введите название.');
+    paintSlot('fb-closes-error', closesInput, closingError());
+    paintSlot('fb-minutes-error', minutesInput, limitError());
     for (const q of draft.questions) {
       const card = list.querySelector<HTMLElement>(`[data-id="${q.id}"]`);
       if (!card) continue;
@@ -223,8 +230,8 @@ export function initFormBuilder() {
     const count = draft.questions.length;
     $('fb-outline-empty').hidden = count > 0;
     const parts = [plural(count, 'вопрос', 'вопроса', 'вопросов')];
-    if (isScored(draft.kind)) {
-      const total = draft.questions.reduce((sum, q) => sum + q.points, 0);
+    if (isTest) {
+      const total = draft.questions.reduce((sum, q) => sum + (q.type === 'long_text' ? 0 : q.points), 0);
       parts.push(plural(total, 'балл', 'балла', 'баллов'));
     }
     const incomplete = draft.questions.filter((q) => questionError(q)).length;
@@ -262,7 +269,7 @@ export function initFormBuilder() {
 
   function duplicate(index: number) {
     const source = draft.questions[index];
-    const copy: Question = { ...source, id: uid(), options: source.options.map((o) => newOption(o.text)) };
+    const copy: Question = { ...source, id: uid(), options: source.options.map((o) => ({ ...o, id: uid() })) };
     draft.questions.splice(index + 1, 0, copy);
     renderQuestions();
     changed();
@@ -336,15 +343,33 @@ export function initFormBuilder() {
           option.text = lines[0];
           insert(i + 1, ...lines.slice(1));
         });
-        return el('div', { class: 'fb-option' },
-          el('span', { class: `fb-marker ${marker}`, 'aria-hidden': 'true' }),
+        let mark: HTMLElement = el('span', { class: `fb-marker ${marker}`, 'aria-hidden': 'true' });
+        if (isTest) {
+          const box = el('input', {
+            type: q.type === 'single_choice' ? 'radio' : 'checkbox', class: 'fb-correct', name: `correct-${q.id}`,
+            'aria-label': `Вопрос ${number}: вариант ${i + 1} правильный`, title: 'Правильный ответ',
+          });
+          box.checked = option.correct;
+          box.addEventListener('change', () => {
+            if (q.type === 'single_choice') q.options.forEach((o) => { o.correct = false; });
+            option.correct = box.checked;
+            wrap.querySelectorAll('.fb-option').forEach((row, n) => row.classList.toggle('is-correct', q.options[n].correct));
+            changed();
+          });
+          mark = box;
+        }
+        return el('div', { class: `fb-option${isTest && option.correct ? ' is-correct' : ''}` },
+          mark,
           input,
           tool(`Удалить вариант ${i + 1}`, ICONS.close, () => drop(i), q.options.length <= 2),
         );
       });
       const add = el('button', { type: 'button', class: 'fb-link' }, icon(ICONS.plus), 'Добавить вариант');
       add.addEventListener('click', () => insert(q.options.length, ''));
-      wrap.replaceChildren(...rows, add);
+      const hint = isTest
+        ? [el('p', { class: 'fb-hint' }, q.type === 'single_choice' ? 'Отметьте кружком правильный вариант.' : 'Отметьте галочками все правильные варианты.')]
+        : [];
+      wrap.replaceChildren(...hint, ...rows, add);
       if (focusId) wrap.querySelector<HTMLElement>(`[data-option="${focusId}"]`)?.focus();
     }
 
@@ -363,6 +388,10 @@ export function initFormBuilder() {
       q.type = typeSelect.value as QuestionType;
       // варианты не удаляем: при возврате к выбору они останутся
       if (isChoice(q.type)) while (q.options.length < 2) q.options.push(newOption());
+      if (q.type === 'single_choice') {
+        const first = q.options.findIndex((o) => o.correct);
+        q.options.forEach((o, i) => { o.correct = i === first; });
+      }
       renderQuestions();
       changed();
       focusQuestion(q.id, '.fb-select');
@@ -399,11 +428,22 @@ export function initFormBuilder() {
       body.push(hint);
     }
 
-    body.push(isChoice(q.type)
-      ? renderOptions(q, number)
-      : el('div', { class: `fb-answer-ghost${q.type === 'long_text' ? ' is-long' : ''}`, 'aria-hidden': 'true' },
-          q.type === 'long_text' ? 'Здесь будет развёрнутый ответ' : 'Здесь будет короткий ответ'),
-    );
+    if (isChoice(q.type)) {
+      body.push(renderOptions(q, number));
+    } else if (isTest && q.type === 'short_text') {
+      const accepted = el('textarea', {
+        class: 'fb-input fb-input-accepted', rows: 1, maxlength: 2000,
+        placeholder: 'Правильный ответ', 'aria-label': `Правильные ответы на вопрос ${number}`,
+      });
+      accepted.value = q.accepted;
+      accepted.addEventListener('input', () => { q.accepted = accepted.value; autosize(accepted); changed(); });
+      body.push(el('div', { class: 'fb-accepted' }, accepted,
+        el('p', { class: 'fb-hint' }, 'Несколько допустимых ответов пишите с новой строки. Регистр, лишние пробелы и разница между «е» и «ё» не учитываются.')));
+    } else {
+      body.push(el('div', { class: `fb-answer-ghost${q.type === 'long_text' ? ' is-long' : ''}`, 'aria-hidden': 'true' },
+        q.type === 'long_text' ? 'Здесь будет развёрнутый ответ' : 'Здесь будет короткий ответ'));
+      if (isTest) body.push(el('p', { class: 'fb-hint' }, 'Автоматически не проверяется и в баллы не входит. Ответ вы увидите в результатах.'));
+    }
 
     body.push(el('p', { class: 'fb-error', hidden: true }));
 
@@ -418,7 +458,7 @@ export function initFormBuilder() {
     });
     foot.append(hintToggle);
 
-    if (isScored(draft.kind)) {
+    if (isTest && q.type !== 'long_text') {
       const points = el('input', { type: 'number', class: 'fb-points', min: 0, max: 100, step: 1, inputmode: 'numeric' });
       points.value = String(q.points);
       points.addEventListener('input', () => {
@@ -444,10 +484,20 @@ export function initFormBuilder() {
     if (showErrors) paintErrors();
   }
 
+  function syncSettings() {
+    closesToggle.checked = draft.closes;
+    closesInput.value = draft.closesAt;
+    timedToggle.checked = draft.timed;
+    minutesInput.value = String(draft.minutes || '');
+    $('fb-closes-field').hidden = !draft.closes;
+    $('fb-minutes-field').hidden = !draft.timed;
+    closesInput.min = toLocalInput(new Date());
+  }
+
   function renderAll() {
     titleInput.value = draft.title;
     descInput.value = draft.description;
-    kindInputs.forEach((input) => { input.checked = input.value === draft.kind; });
+    syncSettings();
     renderQuestions();
     refreshMeta();
     autosizeAll();
@@ -455,17 +505,19 @@ export function initFormBuilder() {
 
   function renderPreview() {
     const head = el('header', { class: 'fb-sheet fb-pv-head' },
-      el('p', { class: 'fb-pv-kind' }, KIND_LABELS[draft.kind]),
+      el('p', { class: 'fb-pv-kind' }, isTest ? 'Тест' : 'Анкета'),
       el('h2', {}, draft.title.trim() || 'Без названия'),
     );
     if (draft.description.trim()) head.append(el('p', { class: 'fb-pv-text' }, draft.description.trim()));
+    if (isTest && draft.timed && !limitError()) head.append(el('p', { class: 'fb-pv-text' }, `Время на прохождение: ${plural(draft.minutes, 'минута', 'минуты', 'минут')}.`));
+    if (draft.closes && !closingError()) head.append(el('p', { class: 'fb-pv-text' }, `Ответы принимаются до ${formatDate(new Date(draft.closesAt).toISOString())}.`));
 
     const items = draft.questions.map((q, i) => {
       const legend = el('legend', {}, `${i + 1}. ${q.title.trim() || 'Вопрос без текста'}`);
       if (q.required) legend.append(el('span', { class: 'fb-pv-required' }, ' *', el('span', { class: 'visually-hidden' }, 'обязательный')));
       const box = el('fieldset', { class: 'fb-sheet fb-pv-question' }, legend);
       if (q.hasDescription && q.description.trim()) box.append(el('p', { class: 'fb-pv-text' }, q.description.trim()));
-      if (isScored(draft.kind)) box.append(el('p', { class: 'fb-pv-points' }, plural(q.points, 'балл', 'балла', 'баллов')));
+      if (isTest && q.type !== 'long_text') box.append(el('p', { class: 'fb-pv-points' }, plural(q.points, 'балл', 'балла', 'баллов')));
       if (isChoice(q.type)) {
         const type = q.type === 'single_choice' ? 'radio' : 'checkbox';
         for (const option of q.options.filter((o) => o.text.trim())) {
@@ -508,165 +560,127 @@ export function initFormBuilder() {
   }
 
   function syncLock() {
-    // пока в базе лежит часть формы, правки не принимаем, иначе они разойдутся с сохранённым
-    fields.disabled = saving || !!pending;
-    resetBtn.disabled = saving || !!pending;
+    fields.disabled = saving;
+    resetBtn.disabled = saving;
     saveBtn.disabled = saving;
     saveBtn.setAttribute('aria-busy', String(saving));
-    saveBtn.replaceChildren(saving ? 'Сохраняем…' : pending ? 'Досохранить'
-      : el('span', {}, 'Сохранить', el('span', { class: 'fb-wide' }, ' черновик')));
+    saveBtn.textContent = saving ? 'Публикуем…' : 'Опубликовать';
   }
 
-  function showPendingAlert(reason: string) {
-    showAlert(
-      `${reason} Часть формы уже записана, поэтому редактирование временно закрыто. Нажмите «Досохранить» — дубликатов не появится.`,
-      {
-        label: 'Отвязать и редактировать (неполная форма останется в базе)',
-        run: () => {
-          pending = null;
-          alertBox.hidden = true;
-          syncLock();
-          persist();
-        },
-      },
-    );
+  /* ---------- Публикация ---------- */
+  function payload() {
+    return {
+      kind,
+      request_id: draft.requestId,
+      title: draft.title.trim(),
+      description: draft.description.trim(),
+      closes_at: draft.closes ? new Date(draft.closesAt).toISOString() : null,
+      time_limit_minutes: isTest && draft.timed ? draft.minutes : null,
+      questions: draft.questions.map((q) => ({
+        type: q.type,
+        title: q.title.trim(),
+        description: q.hasDescription ? q.description.trim() : '',
+        required: q.required,
+        points: q.points,
+        options: isChoice(q.type)
+          ? q.options.filter((o) => o.text.trim()).map((o) => ({ text: o.text.trim(), correct: isTest && o.correct }))
+          : [],
+        accepted: isTest && q.type === 'short_text' ? q.accepted.split('\n').map((t) => t.trim()).filter(Boolean) : [],
+      })),
+    };
   }
 
-  /* ---------- Сохранение ---------- */
-  async function writeForm(ownerId: string) {
-    if (!pending) {
-      const { data, error } = await supabase
-        .from('forms_forms')
-        .insert({
-          title: draft.title.trim(),
-          description: draft.description.trim(),
-          form_type: draft.kind,
-          status: 'draft',
-          owner_id: ownerId,
-        })
-        .select('id')
-        .single();
-      if (error) throw error;
-      pending = { formId: data.id, questionIds: null };
-      persist();
-    }
-
-    if (!pending.questionIds) {
-      // все вопросы одним запросом: либо записываются все, либо ни одного
-      const { data, error } = await supabase
-        .from('forms_questions')
-        .insert(draft.questions.map((q, position) => ({
-          form_id: pending!.formId,
-          section_id: null,
-          title: q.title.trim(),
-          description: q.hasDescription ? q.description.trim() : '',
-          type: q.type,
-          position,
-          is_required: q.required,
-          points: isScored(draft.kind) ? q.points : 1,
-          settings: {},
-        })))
-        .select('id, position');
-      if (error) throw error;
-      if (!data || data.length !== draft.questions.length) throw new Error('База вернула не все вопросы');
-      pending.questionIds = [...data].sort((a, b) => a.position - b.position).map((row) => row.id as string);
-      persist();
-    }
-
-    const ids = pending.questionIds;
-    const options = draft.questions.flatMap((q, i) => !isChoice(q.type) ? [] : q.options
-      .map((o) => o.text.trim())
-      .filter(Boolean)
-      .map((text, position) => ({ question_id: ids[i], text, position, settings: {} })));
-    if (options.length) {
-      const { error } = await supabase.from('forms_question_options').insert(options);
-      if (error) throw error;
-    }
-  }
-
-  /** Убирает недописанную форму. false — если база не разрешила удаление. */
-  async function rollback(formId: string) {
-    try {
-      const { data, error } = await supabase.from('forms_forms').delete().eq('id', formId).select('id');
-      return !error && !!data?.length;
-    } catch {
+  /** Проверяет форму и переводит фокус на первую ошибку */
+  function validate() {
+    showErrors = true;
+    setMode('edit');
+    paintErrors();
+    const goTo = (target: HTMLElement) => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+      return false;
+    };
+    if (!draft.title.trim()) return goTo(titleInput);
+    if (closingError()) return goTo(closesInput);
+    if (limitError()) return goTo(minutesInput);
+    if (!draft.questions.length) {
+      showAlert('Добавьте хотя бы один вопрос. Кнопки находятся под настройками.');
       return false;
     }
+    const broken = draft.questions.find((q) => questionError(q));
+    if (broken) {
+      const selector = !broken.title.trim() ? '.fb-input-question'
+        : isChoice(broken.type) ? '.fb-input-option' : '.fb-input-accepted';
+      focusQuestion(broken.id, selector);
+      return false;
+    }
+    return true;
   }
 
-  async function save() {
+  async function publish() {
     if (saving || app.hidden) return;
     hideToast();
     alertBox.hidden = true;
+    if (!validate()) return;
+    if (!window.confirm('Опубликовать? После публикации изменить вопросы будет нельзя, только дату закрытия.')) return;
 
-    if (!pending) {
-      showErrors = true;
-      setMode('edit');
-      paintErrors();
-      if (!draft.title.trim()) {
-        titleInput.focus({ preventScroll: true });
-        titleInput.scrollIntoView({ block: 'center' });
-        return;
-      }
-      if (!draft.questions.length) {
-        showAlert('Добавьте хотя бы один вопрос — кнопки находятся под названием формы.');
-        return;
-      }
-      const broken = draft.questions.find((q) => questionError(q));
-      if (broken) {
-        const needsOption = !!broken.title.trim();
-        focusQuestion(broken.id, needsOption ? '.fb-input-option' : '.fb-input-question');
-        return;
-      }
-    }
-
+    const data = payload();
     saving = true;
     syncLock();
     try {
       const auth = await resolveAuth();
       if (auth.status !== 'authenticated' || !auth.user || auth.user.id !== userId) {
         persist();
-        showAlert('Сессия закончилась. Копия формы осталась в этом браузере: войдите снова под тем же аккаунтом.', {
+        showAlert('Сессия закончилась. Копия осталась в этом браузере: войдите снова под тем же аккаунтом.', {
           label: 'Перейти ко входу',
           run: () => location.assign('/login'),
         });
         return;
       }
-
-      await writeForm(auth.user.id);
-
-      const count = draft.questions.length;
-      $('fb-done-text').textContent =
-        `«${draft.title.trim()}»: ${plural(count, 'вопрос', 'вопроса', 'вопросов')}. Форма сохранена со статусом «черновик».`;
+      const id = await rpc<string>('forms_live_create', { p: data });
       draft = emptyDraft();
-      pending = null;
-      showErrors = false;
       persist();
-      app.hidden = true;
-      done.hidden = false;
-      window.scrollTo({ top: 0 });
-      done.focus({ preventScroll: true });
+      showDone(id, data.title);
     } catch (err: any) {
-      const reason = `Не удалось сохранить: ${err?.message || String(err)}.`;
-      if (pending && await rollback(pending.formId)) pending = null;
       persist();
-      if (pending) showPendingAlert(reason);
-      else showAlert(`${reason} Всё введённое на месте — проверьте соединение и попробуйте ещё раз.`);
+      showAlert(`Не удалось опубликовать. ${err?.message || String(err)} Всё введённое сохранено, можно попробовать ещё раз.`);
     } finally {
       saving = false;
       syncLock();
     }
   }
 
+  function showDone(id: string, title: string) {
+    $('fb-done-heading').textContent = isTest ? 'Тест опубликован' : 'Анкета опубликована';
+    $('fb-done-text').textContent = `«${title}»: отправьте эту ссылку тем, кто должен ответить. Для ответа нужен вход в аккаунт nmchv.`;
+    const link = el('input', { type: 'text', readonly: true, class: 'field-input', 'aria-label': 'Ссылка на форму' });
+    link.value = formLink(id);
+    link.addEventListener('focus', () => link.select());
+    $('fb-done-share').replaceChildren(link, copyButton(link.value, 'Скопировать ссылку', 'btn'));
+    $<HTMLAnchorElement>('fb-done-results').href = resultsLink(id);
+    app.hidden = true;
+    done.hidden = false;
+    window.scrollTo({ top: 0 });
+    done.focus({ preventScroll: true });
+  }
+
   /* ---------- События ---------- */
   singleLine(titleInput);
   titleInput.addEventListener('input', () => { draft.title = titleInput.value; autosize(titleInput); changed(); });
   descInput.addEventListener('input', () => { draft.description = descInput.value; autosize(descInput); changed(); });
-  kindInputs.forEach((input) => input.addEventListener('change', () => {
-    draft.kind = input.value as FormKind;
-    renderQuestions();
+  closesToggle.addEventListener('change', () => {
+    draft.closes = closesToggle.checked;
+    if (draft.closes && !draft.closesAt) {
+      const tomorrow = new Date(Date.now() + 86400000);
+      tomorrow.setHours(23, 59, 0, 0);
+      draft.closesAt = toLocalInput(tomorrow);
+    }
+    syncSettings();
     changed();
-  }));
+  });
+  closesInput.addEventListener('input', () => { draft.closesAt = closesInput.value; changed(); });
+  timedToggle.addEventListener('change', () => { draft.timed = timedToggle.checked; syncSettings(); changed(); });
+  minutesInput.addEventListener('input', () => { draft.minutes = Number(minutesInput.value); changed(); });
   document.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((button) => {
     button.addEventListener('click', () => {
       const q = newQuestion(button.dataset.add as QuestionType);
@@ -680,7 +694,7 @@ export function initFormBuilder() {
   });
   editor.addEventListener('submit', (e) => e.preventDefault());
   preview.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); });
-  saveBtn.addEventListener('click', save);
+  saveBtn.addEventListener('click', publish);
   modeEdit.addEventListener('click', () => setMode('edit'));
   modePreview.addEventListener('click', () => setMode('preview'));
   $('fb-undo').addEventListener('click', () => {
@@ -689,11 +703,9 @@ export function initFormBuilder() {
     hideToast();
   });
   resetBtn.addEventListener('click', () => {
-    if (!window.confirm('Очистить название, описание и все вопросы?')) return;
+    if (!window.confirm('Очистить название, настройки и все вопросы?')) return;
     draft = emptyDraft();
-    showErrors = false;
-    titleError.hidden = true;
-    titleInput.removeAttribute('aria-invalid');
+    clearErrors();
     alertBox.hidden = true;
     hideToast();
     renderAll();
@@ -704,8 +716,7 @@ export function initFormBuilder() {
   $('fb-again').addEventListener('click', () => {
     done.hidden = true;
     app.hidden = false;
-    titleError.hidden = true;
-    titleInput.removeAttribute('aria-invalid');
+    clearErrors();
     setMode('edit');
     renderAll();
     titleInput.focus();
@@ -713,7 +724,7 @@ export function initFormBuilder() {
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS' && !app.hidden) {
       e.preventDefault();
-      save();
+      publish();
     }
   });
   window.addEventListener('pagehide', () => { if (persistTimer) persist(); });
@@ -721,9 +732,12 @@ export function initFormBuilder() {
 
   /* ---------- Доступ ---------- */
   function showGate(message: string, link?: { href: string; label: string }) {
-    gate.replaceChildren(el('h1', {}, 'Новая форма'), el('p', {}, message));
+    gate.replaceChildren(el('h1', {}, heading), el('p', {}, message));
     if (link) gate.append(el('a', { href: link.href, class: 'btn' }, link.label));
   }
+
+  // если вход понадобится, после него вернёмся в этот конструктор
+  rememberReturn();
 
   async function start() {
     let result: Awaited<ReturnType<typeof resolveAuth>>;
@@ -747,8 +761,7 @@ export function initFormBuilder() {
     app.hidden = false;
     renderAll();
     syncLock();
-    if (hasContent()) draftState.textContent = 'Восстановлена несохранённая форма';
-    if (pending) showPendingAlert('Прошлое сохранение прервалось.');
+    if (hasContent()) draftState.textContent = 'Восстановлен неопубликованный черновик';
     // после загрузки шрифта высота строк меняется
     document.fonts?.ready.then(autosizeAll);
   }

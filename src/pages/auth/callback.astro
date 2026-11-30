@@ -19,6 +19,7 @@ import Layout from '../../layouts/Base.astro';
   <script>
     import { supabase } from '../../lib/supabase';
     import { getReturnTo } from '../../lib/sso';
+    import { RETURN_KEY } from '../../lib/live';
 
     const CALLBACK_HOST = 'www.forms.nmchv.ru';
     const status = document.getElementById('callback-status') as HTMLElement;
@@ -42,6 +43,16 @@ import Layout from '../../layouts/Base.astro';
       }
     })();
 
+    // Страница, с которой начали вход. Принимаются только внутренние пути.
+    function returnTarget() {
+      let saved: string | null = null;
+      try {
+        saved = sessionStorage.getItem(RETURN_KEY);
+        sessionStorage.removeItem(RETURN_KEY);
+      } catch { /* хранилище недоступно */ }
+      return saved && /^\/(?![\/\\])/.test(saved) ? saved : getReturnTo('/');
+    }
+
     async function handleCallback() {
       try {
         const params = new URLSearchParams(window.location.search);
@@ -59,7 +70,7 @@ import Layout from '../../layouts/Base.astro';
         if (!accessToken || !refreshToken) {
           const { data: { session } } = await supabase.auth.getSession();
           if (session?.user) {
-            window.location.replace(getReturnTo('/'));
+            window.location.replace(returnTarget());
             return;
           }
           fail('Токены сессии не получены.', 'Не удалось установить сессию. Пожалуйста, попробуйте войти ещё раз.');
@@ -85,8 +96,7 @@ import Layout from '../../layouts/Base.astro';
         }
 
         status.textContent = `Вход выполнен. Перенаправление…`;
-        const returnTo = getReturnTo('/');
-        window.location.replace(returnTo);
+        window.location.replace(returnTarget());
       } catch (err) {
         fail('Ошибка при обработке авторизации.', err instanceof Error ? err.message : String(err));
       }

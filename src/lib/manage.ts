@@ -1,0 +1,167 @@
+// Страницы автора: список своих форм и результаты
+import { $, el, plural } from './dom';
+import { closingControl, copyButton, formLink, formatDate, rememberReturn, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
+
+interface MyForm {
+  id: string; title: string; kind: Kind; created_at: string;
+  closes_at: string | null; time_limit_minutes: number | null; is_closed: boolean; responses: number;
+}
+interface Response {
+  id: string; name: string; started_at: string; submitted_at: string; timed_out: boolean;
+  score: number | null; max_score: number | null;
+  answers: Record<string, Answer>; marks: Record<string, boolean | null>;
+}
+interface Results {
+  title: string; kind: Kind; closes_at: string | null; time_limit_minutes: number | null; in_progress: number;
+  questions: (LiveQuestion & { correct: string[] | null })[];
+  responses: Response[];
+}
+
+const kindName = (k: Kind) => (k === 'test' ? 'Тест' : 'Анкета');
+const answersCount = (n: number) => plural(n, 'ответ', 'ответа', 'ответов');
+
+function showError(root: HTMLElement, err: any, reload: () => void) {
+  const box = el('section', { class: 'fb-sheet lv-message' }, el('p', { class: 'fb-pv-text' }, err?.message || String(err)));
+  if (err instanceof LiveError && err.code === 'auth_required') {
+    rememberReturn();
+    box.append(el('div', { class: 'lv-actions' }, el('a', { href: '/login', class: 'btn' }, 'Войти')));
+  } else {
+    const button = el('button', { type: 'button', class: 'btn' }, 'Попробовать ещё раз');
+    button.addEventListener('click', reload);
+    box.append(el('div', { class: 'lv-actions' }, button));
+  }
+  root.replaceChildren(box);
+}
+
+export function initMyForms() {
+  const root = $('lv-root');
+
+  async function load() {
+    try {
+      const forms = await rpc<MyForm[]>('forms_live_my');
+      if (!forms.length) {
+        root.replaceChildren(el('section', { class: 'fb-sheet lv-message' },
+          el('p', { class: 'fb-pv-text' }, 'Здесь появятся опубликованные анкеты и тесты. Создайте первую кнопками выше.')));
+        return;
+      }
+      root.replaceChildren(...forms.map((f) => {
+        const facts = [kindName(f.kind), `создана ${formatDate(f.created_at)}`];
+        if (f.time_limit_minutes) facts.push(`таймер ${f.time_limit_minutes} мин`);
+        return el('article', { class: 'fb-sheet lv-card' },
+          el('h2', {}, f.title),
+          el('p', { class: 'fb-pv-points' }, facts.join(', ')),
+          el('div', { class: 'lv-actions' },
+            el('a', { href: resultsLink(f.id), class: 'btn btn-sm' }, `Результаты: ${answersCount(f.responses)}`),
+            copyButton(formLink(f.id)),
+            el('a', { href: `/f?id=${f.id}`, class: 'btn btn-ghost btn-sm' }, 'Открыть')),
+          closingControl(f.id, f.closes_at, f.is_closed, load));
+      }));
+    } catch (err) {
+      showError(root, err, load);
+    }
+  }
+
+  load();
+}
+
+export function initResults() {
+  const root = $('lv-root');
+  const formId = new URLSearchParams(location.search).get('id') ?? '';
+  let view: 'people' | 'questions' = 'people';
+
+  function answerText(q: LiveQuestion, answer: Answer | undefined) {
+    if (answer === undefined) return 'Нет ответа';
+    if (typeof answer === 'string') return answer;
+    return q.options.filter((o) => answer.includes(o.id)).map((o) => o.text).join(', ');
+  }
+
+  function people(data: Results) {
+    return data.responses.map((r) => {
+      const meta = [formatDate(r.submitted_at)];
+      if (r.timed_out) meta.push('сдано по таймеру');
+      const summary = el('summary', {}, el('span', { class: 'lv-name' }, r.name), el('small', {}, meta.join(', ')));
+      if (r.max_score !== null) summary.append(el('b', {}, `${r.score} из ${r.max_score}`));
+      return el('details', { class: 'fb-sheet lv-person' }, summary, ...data.questions.map((q, i) => {
+        const mark = r.marks[q.id];
+        const tone = mark === true ? ' is-right' : mark === false ? ' is-wrong' : '';
+        return el('p', { class: `lv-answer${tone}` },
+          el('small', {}, `${i + 1}. ${q.title}${mark === true ? ' (верно)' : mark === false ? ' (неверно)' : ''}`),
+          answerText(q, r.answers[q.id]));
+      }));
+    });
+  }
+
+  function byQuestion(data: Results) {
+    return data.questions.map((q, i) => {
+      const box = el('article', { class: 'fb-sheet lv-review' }, el('h2', {}, `${i + 1}. ${q.title}`));
+      const given = data.responses.filter((r) => r.answers[q.id] !== undefined);
+      const facts = [`Ответили: ${given.length} из ${data.responses.length}`];
+      if (q.correct) facts.push(`верно: ${data.responses.filter((r) => r.marks[q.id]).length}`);
+      box.append(el('p', { class: 'fb-pv-points' }, facts.join(', ')));
+      if (q.options.length) {
+        for (const o of q.options) {
+          const count = given.filter((r) => (r.answers[q.id] as string[]).includes(o.id)).length;
+          const share = data.responses.length ? Math.round((count / data.responses.length) * 100) : 0;
+          const fill = el('span', { class: 'lv-stat-fill' });
+          fill.style.width = `${share}%`;
+          box.append(el('div', { class: `lv-stat${q.correct?.includes(o.id) ? ' is-right' : ''}` },
+            el('div', { class: 'lv-stat-head' }, el('span', {}, o.text, q.correct?.includes(o.id) ? ' (правильный)' : ''), el('span', {}, `${count} (${share}%)`)),
+            el('div', { class: 'lv-stat-track', 'aria-hidden': 'true' }, fill)));
+        }
+      } else {
+        if (q.correct?.length) box.append(el('p', { class: 'lv-answer is-right' }, el('small', {}, 'Правильный ответ'), q.correct.join(' / ')));
+        box.append(...given.map((r) => el('p', { class: 'lv-answer' }, el('small', {}, r.name), r.answers[q.id] as string)));
+      }
+      return box;
+    });
+  }
+
+  function render(data: Results) {
+    document.title = `Результаты: ${data.title} | Формы`;
+    const isClosed = !!data.closes_at && new Date(data.closes_at).getTime() <= Date.now();
+    const facts = [kindName(data.kind), answersCount(data.responses.length)];
+    if (data.in_progress) facts.push(`не отправили: ${data.in_progress}`);
+    if (data.time_limit_minutes) facts.push(`таймер ${data.time_limit_minutes} мин`);
+    const refresh = el('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Обновить');
+    refresh.addEventListener('click', load);
+
+    const head = el('header', { class: 'fb-sheet fb-pv-head' },
+      el('h2', {}, data.title),
+      el('p', { class: 'fb-pv-text' }, facts.join(', ')),
+      el('div', { class: 'lv-actions' }, copyButton(formLink(formId)), refresh),
+      closingControl(formId, data.closes_at, isClosed, load));
+
+    const list = el('div', { class: 'lv-list' });
+    const tabs = ([['people', 'По участникам'], ['questions', 'По вопросам']] as const).map(([key, label]) => {
+      const button = el('button', { type: 'button' }, label);
+      button.addEventListener('click', () => { view = key; paint(); });
+      return { key, button };
+    });
+    function paint() {
+      tabs.forEach((t) => t.button.setAttribute('aria-pressed', String(t.key === view)));
+      list.replaceChildren(...(view === 'people' ? people(data) : byQuestion(data)));
+    }
+
+    if (!data.responses.length) {
+      root.replaceChildren(head, el('section', { class: 'fb-sheet lv-message' },
+        el('p', { class: 'fb-pv-text' }, 'Ответов пока нет. Отправьте ссылку участникам.')));
+      return;
+    }
+    paint();
+    root.replaceChildren(head, el('div', { class: 'fb-switch lv-tabs', role: 'group', 'aria-label': 'Вид результатов' }, ...tabs.map((t) => t.button)), list);
+  }
+
+  async function load() {
+    try {
+      render(await rpc<Results>('forms_live_results', { p_form: formId }));
+    } catch (err) {
+      showError(root, err, load);
+    }
+  }
+
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(formId)) {
+    showError(root, new Error('Неверная ссылка на результаты.'), () => location.assign('/my'));
+    return;
+  }
+  load();
+}

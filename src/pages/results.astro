@@ -1,0 +1,21 @@
+---
+import Layout from '../layouts/Base.astro';
+import '../styles/builder.css';
+import '../styles/live.css';
+---
+<Layout title="Результаты | Формы">
+  <div class="fb lv">
+    <div class="lv-top">
+      <h1>Результаты</h1>
+      <a href="/my" class="btn btn-ghost btn-sm">Все мои формы</a>
+    </div>
+    <div class="lv-list" id="lv-root">
+      <div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div>
+    </div>
+  </div>
+
+  <script>
+    import { initResults } from '../lib/manage';
+    initResults();
+  </script>
+</Layout>

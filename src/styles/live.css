@@ -1,0 +1,62 @@
+/* Прохождение, список форм и результаты. Опирается на builder.css, префикс lv- */
+
+.lv { width: 100%; max-width: calc(760px + var(--gutter) * 2); margin-inline: auto; padding: 28px var(--gutter) clamp(64px, 10vh, 120px); }
+.lv-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-wrap: anywhere; }
+.lv-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.lv-top h1 { font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; }
+.lv-top .lv-actions { margin-top: 0; }
+.lv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
+.lv-message h1, .fb-pv-head h1 { font-size: clamp(1.6rem, 1.25rem + 1.5vw, 2.25rem); line-height: 1.2; letter-spacing: -0.025em; }
+.lv-message:focus, .lv-score:focus { outline: none; }
+.lv-message > .fb-pv-text:first-child { margin-top: 0; }
+.lv-facts { display: grid; gap: 8px; padding-left: 20px; list-style: disc; }
+
+/* Прохождение */
+.lv-bar {
+  position: sticky; top: calc(var(--header-h) + 8px); z-index: 20;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px;
+  padding: 12px 18px;
+  background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: 10px;
+  box-shadow: var(--shadow-menu); font-size: var(--fs-small);
+}
+.lv-clock { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.lv-bar.is-urgent { border-color: var(--color-danger); }
+.lv-bar.is-urgent .lv-clock { color: var(--color-danger); }
+.lv-saved { margin-left: auto; color: var(--color-text-secondary); }
+.lv form { display: grid; grid-template-columns: minmax(0, 1fr); }
+.lv-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.lv-question.is-invalid { border-color: var(--color-danger); }
+.lv-list .fb-alert { margin: 0; }
+
+/* Результат теста */
+.lv-score-value { font-size: clamp(1.8rem, 1.4rem + 2vw, 2.6rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; }
+.lv-review h2, .lv-card h2 { font-size: 1.15rem; font-weight: 600; line-height: 1.4; }
+.lv-review.is-right { border-left: 5px solid var(--color-success); }
+.lv-review.is-wrong { border-left: 5px solid var(--color-danger); }
+.lv-verdict { font-size: var(--fs-small); font-weight: 700; color: var(--color-text-secondary); }
+.is-right > .lv-verdict { color: var(--color-success); }
+.is-wrong > .lv-verdict { color: var(--color-danger); }
+.lv-options { display: grid; gap: 6px; margin-top: 14px; }
+.lv-options li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.lv-options li.is-right { border-color: var(--color-success); background: color-mix(in srgb, var(--color-success) 10%, transparent); }
+.lv-options li.is-wrong { border-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 10%, transparent); }
+.lv-options small { align-self: center; font-size: 0.78rem; font-weight: 700; }
+.lv-answer { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--color-border); white-space: pre-line; }
+.lv-answer small { display: block; font-size: 0.8rem; color: var(--color-text-secondary); }
+.lv-answer.is-right { border-left-color: var(--color-success); }
+.lv-answer.is-wrong { border-left-color: var(--color-danger); }
+
+/* Страницы автора */
+.lv-closing { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--color-border); font-size: var(--fs-small); }
+.lv-closing-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lv-tabs { justify-self: start; }
+.lv-person summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; cursor: pointer; }
+.lv-person summary small { color: var(--color-text-secondary); font-size: 0.8rem; }
+.lv-person summary b { margin-left: auto; }
+.lv-name { font-weight: 700; }
+.lv-stat { margin-top: 12px; }
+.lv-stat-head { display: flex; justify-content: space-between; gap: 16px; font-size: var(--fs-small); }
+.lv-stat-head span:last-child { flex: none; }
+.lv-stat-track { height: 8px; margin-top: 4px; background: var(--color-surface-elevated); border-radius: 4px; overflow: hidden; }
+.lv-stat-fill { display: block; height: 100%; background: var(--color-accent); }
+.lv-stat.is-right .lv-stat-fill { background: var(--color-success); }

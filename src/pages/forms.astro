@@ -2,7 +2,7 @@
 import Layout from '../layouts/Base.astro';
 import '../styles/builder.css';
 ---
-<Layout title="Новая форма | Формы" description="Конструктор анкет, опросов и тестов">
+<Layout title="Конструктор | Формы" description="Конструктор анкет и тестов">
   <div class="fb">
     <!-- Проверка доступа -->
     <div class="fb-gate" id="fb-gate" role="status">
@@ -14,14 +14,14 @@ import '../styles/builder.css';
       <div class="fb-bar">
         <div class="fb-bar-inner">
           <div class="fb-bar-title">
-            <h1>Новая форма</h1>
+            <h1 data-heading>Новая анкета</h1>
             <p id="fb-draft-state" aria-live="polite">Черновик пока пуст</p>
           </div>
           <div class="fb-switch" role="group" aria-label="Режим">
             <button type="button" id="fb-mode-edit" aria-pressed="true">Редактор</button>
             <button type="button" id="fb-mode-preview" aria-pressed="false">Предпросмотр</button>
           </div>
-          <button type="button" class="btn fb-save" id="fb-save"><span>Сохранить<span class="fb-wide"> черновик</span></span></button>
+          <button type="button" class="btn fb-save" id="fb-save">Опубликовать</button>
         </div>
       </div>
 
@@ -49,25 +49,28 @@ import '../styles/builder.css';
                 <label class="visually-hidden" for="fb-description">Описание</label>
                 <textarea id="fb-description" class="fb-input fb-input-desc" rows="1" maxlength="2000" placeholder="Описание: о чём форма и что нужно сделать (необязательно)"></textarea>
 
-                <fieldset class="fb-kinds">
-                  <legend>Тип формы</legend>
-                  <label>
-                    <input type="radio" name="fb-kind" value="survey" checked />
-                    <span><b>Опрос</b><small>Собрать мнения</small></span>
-                  </label>
-                  <label>
-                    <input type="radio" name="fb-kind" value="quiz" />
-                    <span><b>Тест</b><small>Вопросы с баллами</small></span>
-                  </label>
-                  <label>
-                    <input type="radio" name="fb-kind" value="assessment" />
-                    <span><b>Оценка знаний</b><small>Проверить уровень</small></span>
-                  </label>
-                  <label>
-                    <input type="radio" name="fb-kind" value="feedback" />
-                    <span><b>Обратная связь</b><small>Получить отзывы</small></span>
-                  </label>
-                </fieldset>
+              </section>
+
+              <section class="fb-sheet fb-settings" aria-labelledby="fb-settings-title">
+                <h2 id="fb-settings-title">Сроки</h2>
+
+                <div id="fb-limit-row">
+                  <label class="fb-toggle"><input type="checkbox" role="switch" id="fb-timed" /><span>Таймер на прохождение</span></label>
+                  <div class="fb-setting-field" id="fb-minutes-field" hidden>
+                    <label>Минут на тест <input type="number" id="fb-minutes" class="fb-points" min="1" max="600" inputmode="numeric" aria-describedby="fb-minutes-error" /></label>
+                    <p class="fb-hint">Отсчёт начинается, когда ученик нажмёт «Начать тест». Когда время выйдет, ответы отправятся сами.</p>
+                    <p class="fb-error" id="fb-minutes-error" hidden></p>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="fb-toggle"><input type="checkbox" role="switch" id="fb-closes" /><span>Закрыть приём ответов в заданное время</span></label>
+                  <div class="fb-setting-field" id="fb-closes-field" hidden>
+                    <label>Дата и время <input type="datetime-local" id="fb-closes-at" class="fb-datetime" aria-describedby="fb-closes-error" /></label>
+                    <p class="fb-hint">Время вашего часового пояса. После него новые ответы не принимаются.</p>
+                    <p class="fb-error" id="fb-closes-error" hidden></p>
+                  </div>
+                </div>
               </section>
 
               <ol class="fb-questions" id="fb-questions"></ol>
@@ -104,11 +107,13 @@ import '../styles/builder.css';
     <!-- Успешное сохранение -->
     <section class="fb-done" id="fb-done" tabindex="-1" hidden>
       <svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="m16 27 7 7 14-15"/></svg>
-      <h1>Черновик сохранён</h1>
+      <h1 id="fb-done-heading">Опубликовано</h1>
       <p id="fb-done-text"></p>
+      <div class="fb-share" id="fb-done-share"></div>
       <div class="fb-done-actions">
-        <button type="button" class="btn" id="fb-again">Создать ещё одну форму</button>
-        <a href="/" class="btn btn-ghost">На главную</a>
+        <a href="/my" class="btn btn-ghost" id="fb-done-results">Результаты</a>
+        <a href="/my" class="btn btn-ghost">Мои формы</a>
+        <button type="button" class="btn btn-ghost" id="fb-again">Создать ещё</button>
       </div>
     </section>
 

@@ -1,0 +1,24 @@
+---
+import Layout from '../layouts/Base.astro';
+import '../styles/builder.css';
+import '../styles/live.css';
+---
+<Layout title="Мои формы | Формы">
+  <div class="fb lv">
+    <div class="lv-top">
+      <h1>Мои формы</h1>
+      <div class="lv-actions">
+        <a href="/forms?kind=form" class="btn btn-sm">Создать анкету</a>
+        <a href="/forms?kind=test" class="btn btn-sm">Создать тест</a>
+      </div>
+    </div>
+    <div class="lv-list" id="lv-root">
+      <div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div>
+    </div>
+  </div>
+
+  <script>
+    import { initMyForms } from '../lib/manage';
+    initMyForms();
+  </script>
+</Layout>
