@@ -13,7 +13,7 @@ const { class: className = '' } = Astro.props;
   aria-expanded="false"
   aria-controls="assistant-panel"
 >
-  <span class="assistant-avatar-mark" aria-hidden="true">A</span>
+  <svg class="assistant-avatar-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M4 20 L12 3 L20 20 M7.2 14.5 H16.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" /></svg>
   <span class="assistant-badge" id="assistant-badge" hidden>0</span>
 </button>
 
@@ -45,7 +45,7 @@ const { class: className = '' } = Astro.props;
     transform: scale(0.94);
   }
   #assistant-avatar:focus-visible {
-    outline: var(--ring);
+    outline: 2px solid var(--color-accent-hover);
     outline-offset: 2px;
   }
   #assistant-avatar.assistant-avatar--notify {

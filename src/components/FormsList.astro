@@ -1,7 +1,6 @@
 ---
 const forms = [
   {
-    kind: 'form',
     title: 'Анкета ученика',
     desc: 'Вопросы без оценки. Ответы участников увидит автор.',
     tags: ['Результаты по участникам', 'Срок приёма ответов'],
@@ -10,7 +9,6 @@ const forms = [
     glyph: '<circle cx="24" cy="24" r="18"/><circle class="fill" cx="24" cy="24" r="8"/>',
   },
   {
-    kind: 'test',
     title: 'Тест по предмету',
     desc: 'Баллы считаются сами, а после сдачи ученик видит правильные ответы.',
     tags: ['Таймер на прохождение', 'Срок приёма ответов'],
@@ -19,7 +17,6 @@ const forms = [
     glyph: '<rect x="7" y="7" width="34" height="34" rx="9"/><path d="m16 25 6 6 11-13"/>',
   },
   {
-    kind: 'feedback',
     title: 'Опрос обратной связи',
     desc: 'Сбор отзывов от учеников и родителей.',
     tags: [],
@@ -31,18 +28,23 @@ const forms = [
 ---
 <section id="forms" class="section" aria-labelledby="forms-title">
   <div class="container">
-    <h2 id="forms-title">Что вы хотите создать?</h2>
+    <div class="section-head" data-reveal>
+      <span class="section-index">01</span>
+      <h2 id="forms-title">Что вы хотите создать?</h2>
+    </div>
     <div class="kinds">
-      {forms.map((f) => (
-        <article class="kind" data-kind={f.kind}>
+      {forms.map((f, i) => (
+        <div data-reveal style={`--d:${i * 80}ms`}>
+        <article class="kind">
           <div class="kind-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></div>
           <div class="kind-text">
             <h3>{f.title}</h3>
             <p>{f.desc}</p>
             {f.tags.length > 0 && <ul>{f.tags.map((t) => <li>{t}</li>)}</ul>}
           </div>
-          <div class="kind-action"><a href={f.href} class="btn kind-go">{f.action}</a></div>
+          <div class="kind-action"><a href={f.href} class="kind-go">{f.action}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
         </article>
+        </div>
       ))}
     </div>
   </div>

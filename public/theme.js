@@ -1,15 +1,24 @@
 /*!
- * Переключатель светлой/тёмной темы.
- * Выбор посетителя хранится в cookie и localStorage.
- * Пока выбора нет — тема берётся из настроек системы (prefers-color-scheme).
- * Кнопка — любой элемент с атрибутом data-theme-toggle. Клики ловятся делегированием.
+ * Переключатель светлой/тёмной темы для экосистемы nmchv.ru
+ * (nmchv.ru · wiki.nmchv.ru · geotrainer.nmchv.ru).
+ *
+ * Один и тот же файл лежит во всех трёх проектах. Подключается в <head>
+ * синхронным <script src="…/theme.js"></script> — так тема выставляется
+ * до первой отрисовки и страница не «мигает».
+ *
+ * Выбор посетителя хранится в cookie на домене .nmchv.ru (общий для всех
+ * поддоменов) и дублируется в localStorage. Пока выбора нет — тема
+ * берётся из настроек системы (prefers-color-scheme).
+ *
+ * Кнопка — любой элемент с атрибутом data-theme-toggle. Обработчик
+ * делегированный, поэтому работает и для кнопок, которые рисует JavaScript.
  */
 (function () {
   'use strict';
 
-  var KEY = 'forms-theme';
-  var DEFAULT = 'system';
-  var COLORS = { dark: '#101629', light: '#e8ecf8' };
+  var KEY = 'nmchv-theme';
+  var DEFAULT = 'system';                // 'system' | 'dark' | 'light'
+  var COLORS = { dark: '#08090b', light: '#f5f7fa' }; // для <meta name="theme-color">
   var LABELS = {
     ru: ['Включить светлую тему', 'Включить тёмную тему'],
     en: ['Switch to light theme', 'Switch to dark theme']
@@ -32,8 +41,13 @@
   }
 
   function save(v) {
-    try { document.cookie = KEY + '=' + v + '; Path=/; Max-Age=31536000; SameSite=Lax'; } catch (e) {}
-    try { localStorage.setItem(KEY, v); } catch (e) {}
+    var host = location.hostname;
+    var shared = /(^|\.)nmchv\.ru$/.test(host) ? '; Domain=.nmchv.ru' : '';
+    var secure = location.protocol === 'https:' ? '; Secure' : '';
+    try {
+      document.cookie = KEY + '=' + v + shared + '; Path=/; Max-Age=31536000; SameSite=Lax' + secure;
+    } catch (e) { /* cookie недоступна — останется localStorage */ }
+    try { localStorage.setItem(KEY, v); } catch (e) { /* приватный режим */ }
   }
 
   function systemTheme() {
@@ -67,6 +81,9 @@
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', COLORS[theme]);
     syncButtons(theme);
+    try {
+      window.dispatchEvent(new CustomEvent('nmchv:themechange', { detail: { theme: theme } }));
+    } catch (e) { /* старые браузеры */ }
   }
 
   var animTimer;
@@ -85,8 +102,10 @@
     set(root.getAttribute('data-theme') === 'light' ? 'dark' : 'light', true);
   }
 
+  // 1. Тема выставляется сразу, до отрисовки страницы.
   apply(resolve());
 
+  // 2. Кнопки подписываем, когда документ готов; клики ловим делегированием.
   document.addEventListener('DOMContentLoaded', function () { syncButtons(root.getAttribute('data-theme')); });
   document.addEventListener('click', function (e) {
     var el = e.target;
@@ -94,12 +113,14 @@
     if (btn) { e.preventDefault(); toggle(); }
   });
 
+  // 3. Пока посетитель сам ничего не выбрал — следуем за системной темой.
   if (query) {
     var onSystem = function () { if (!stored() && DEFAULT === 'system') apply(systemTheme()); };
     if (query.addEventListener) query.addEventListener('change', onSystem);
     else if (query.addListener) query.addListener(onSystem);
   }
 
+  // 4. Синхронизация между вкладками и при возврате на вкладку (cookie общая для поддоменов).
   window.addEventListener('storage', function (e) {
     if (e.key === KEY && (e.newValue === 'light' || e.newValue === 'dark')) apply(e.newValue);
   });
@@ -109,10 +130,10 @@
     if (v && v !== root.getAttribute('data-theme')) apply(v);
   });
 
-  window.FormsTheme = {
+  window.NmchvTheme = {
     get: function () { return root.getAttribute('data-theme'); },
     set: function (t) { set(t, true); },
     toggle: toggle,
-    refresh: function () { syncButtons(root.getAttribute('data-theme')); }
+    refresh: function () { syncButtons(root.getAttribute('data-theme')); } // перечитать подписи кнопок (после смены языка)
   };
 })();

@@ -2,8 +2,7 @@
 // Живой пример на главной: показывает, чем анкета отличается от теста. Ничего не отправляет.
 const options = ['5', '6', '8'];
 ---
-<section class="sample" id="sample" data-kind="test" aria-label="Пример вопроса">
-  <span class="marks" aria-hidden="true"></span>
+<section class="sample" id="sample" aria-label="Пример вопроса">
   <div class="sample-body">
     <div class="sample-modes" role="group" aria-label="Что показать">
       <button type="button" data-mode="test" aria-pressed="true">Тест</button>
@@ -50,7 +49,6 @@ const options = ['5', '6', '8'];
   sheet.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => {
     button.addEventListener('click', () => {
       mode = button.dataset.mode as keyof typeof samples;
-      sheet.dataset.kind = mode;
       sheet.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
       question.textContent = samples[mode].question;
       rows.forEach((row, i) => {

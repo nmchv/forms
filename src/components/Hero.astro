@@ -4,8 +4,10 @@ import SampleSheet from './SampleSheet.astro';
 <section class="home-top" aria-labelledby="hero-title">
   <div class="container home-top-grid">
     <div>
-      <h1 id="hero-title">Анкеты и тесты для ваших уроков</h1>
-      <p class="lead">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
+      <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
+      <h1 id="hero-title" data-reveal style="--d:80ms">Анкеты и тесты <span>для ваших уроков</span></h1>
+      <p class="lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
+      <div data-reveal style="--d:280ms">
       <div id="auth-controls" class="auth-controls" data-state="loading">
         <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
         <a href="#forms" class="btn btn-ghost home-pick">Выбрать тип формы</a>
@@ -13,7 +15,10 @@ import SampleSheet from './SampleSheet.astro';
         <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
         <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
       </div>
+      </div>
     </div>
-    <SampleSheet />
+    <div data-reveal style="--d:200ms">
+      <SampleSheet />
+    </div>
   </div>
 </section>

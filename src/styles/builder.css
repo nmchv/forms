@@ -23,7 +23,8 @@
 /* ---------- Верхняя панель ---------- */
 .fb-bar {
   position: sticky; top: var(--header-h); z-index: 20;
-  background: var(--color-background);
+  background: var(--header-bg);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--color-border);
 }
 .fb-bar-inner, .fb-layout {
@@ -34,16 +35,16 @@
 }
 .fb-bar-inner { min-height: var(--fb-bar-h); display: flex; align-items: center; gap: 16px; padding-block: 12px; }
 .fb-bar-title { margin-right: auto; min-width: 0; }
-.fb-bar-title h1 { font-size: 1.2rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.015em; }
+.fb-bar-title h1 { font-size: 1.2rem; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; }
 .fb-bar-title p { font-size: 0.8rem; line-height: 1.4; color: var(--color-text-secondary); }
 .fb-switch {
   display: flex; gap: 2px; padding: 3px;
   background: var(--color-surface-elevated);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .fb-switch button {
   min-height: 36px; padding: 0 14px;
-  border: 0; border-radius: 7px; background: transparent;
+  border: 0; border-radius: 4px; background: transparent;
   font-size: var(--fs-small); font-weight: 600; color: var(--color-text-secondary);
   cursor: pointer;
 }
@@ -59,15 +60,15 @@
   max-height: calc(100vh - var(--header-h) - var(--fb-bar-h) - 48px);
   display: flex; flex-direction: column; align-items: stretch; gap: 12px;
 }
-.fb-rail h2 { font-size: var(--fs-small); font-weight: 700; }
+.fb-rail h2 { font-size: var(--fs-small); font-weight: 600; }
 .fb-outline { overflow-y: auto; min-height: 0; }
 .fb-outline button {
   width: 100%; display: flex; gap: 10px; align-items: baseline;
-  padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;
+  padding: 8px 10px; border: 0; border-radius: var(--radius); background: transparent;
   font-size: var(--fs-small); line-height: 1.4; text-align: left; cursor: pointer;
 }
 .fb-outline button:hover { background: var(--color-surface-elevated); }
-.fb-outline-num { flex: none; min-width: 1.4em; color: var(--color-accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.fb-outline-num { flex: none; min-width: 1.4em; color: var(--color-accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fb-outline-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-outline .is-untitled .fb-outline-text { color: var(--color-text-secondary); }
 .fb-outline .is-incomplete::after { content: ''; flex: none; width: 6px; height: 6px; margin-left: auto; align-self: center; border-radius: 50%; border: 1.5px solid var(--color-text-secondary); }
@@ -99,7 +100,7 @@ textarea.fb-input { resize: none; overflow: hidden; }
 .fb-input:focus { outline: 2px solid transparent; border-bottom-color: var(--color-accent); box-shadow: 0 1px 0 var(--color-accent); }
 .fb-input::placeholder { color: var(--color-text-secondary); opacity: 0.75; }
 .fb-input[aria-invalid='true'] { border-bottom-color: var(--color-danger); }
-.fb-input-title { font-size: clamp(1.6rem, 1.25rem + 1.5vw, 2.25rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; }
+.fb-input-title { font-size: clamp(1.6rem, 1.25rem + 1.5vw, 2.25rem); font-weight: 600; line-height: 1.2; letter-spacing: -0.025em; }
 .fb-input-desc { font-size: 1rem; margin-top: 8px; }
 .fb-input-question { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; }
 .fb-input-hint { font-size: var(--fs-small); }
@@ -120,7 +121,7 @@ textarea.fb-input { resize: none; overflow: hidden; }
 .fb-icon {
   flex: none; display: inline-grid; place-items: center;
   width: 40px; height: 40px; padding: 0;
-  border: 0; border-radius: 8px; background: transparent;
+  border: 0; border-radius: var(--radius); background: transparent;
   color: var(--color-text-secondary); cursor: pointer;
 }
 .fb-icon:hover { background: var(--color-surface-elevated); color: var(--color-text-primary); }
@@ -130,20 +131,20 @@ textarea.fb-input { resize: none; overflow: hidden; }
 
 .fb-alert {
   margin-bottom: 16px; padding: 14px 18px;
-  border: 1px solid var(--color-danger); border-radius: 10px;
+  border: 1px solid var(--color-danger); border-radius: var(--radius);
   background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
   font-size: var(--fs-small); overflow-wrap: anywhere;
 }
 
 /* ---------- Обложка формы ---------- */
 .fb-settings { margin-top: 14px; display: grid; gap: 8px; }
-.fb-settings h2 { font-size: 1rem; font-weight: 700; }
+.fb-settings h2 { font-size: 1rem; font-weight: 600; }
 .fb-setting-field { padding: 4px 0 8px 48px; display: grid; gap: 6px; justify-items: start; font-size: var(--fs-small); }
 .fb-setting-field label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .fb-setting-field .fb-error { margin-top: 0; }
 .fb-datetime {
   min-width: 0; max-width: 100%; height: 40px; padding: 0 10px;
-  border: 1px solid var(--color-border); border-radius: 8px;
+  border: 1px solid var(--color-border); border-radius: var(--radius);
   background: var(--color-background); color: var(--color-text-primary);
   font: inherit; font-size: 1rem;
 }
@@ -159,11 +160,12 @@ textarea.fb-input { resize: none; overflow: hidden; }
 .fb-share { display: grid; gap: 10px; justify-self: stretch; justify-items: start; }
 .fb-share .field-input { justify-self: stretch; }
 
-/* Метки бланка на первом листе, цвет — по типу формы */
-.fb-cover, .fb-pv-head { position: relative; padding-top: 40px; }
+/* Первый лист отмечен акцентной линией */
+.fb-cover, .fb-pv-head { position: relative; overflow: hidden; }
 .fb-cover::before, .fb-pv-head::before {
-  content: ''; position: absolute; top: 16px; left: clamp(16px, 3vw, 28px); right: clamp(16px, 3vw, 28px); height: 10px;
-  background: repeating-linear-gradient(90deg, var(--color-accent) 0 14px, transparent 14px 26px);
+  content: ''; position: absolute; top: 0; left: 0; width: 42%; height: 1px;
+  background: linear-gradient(90deg, var(--color-accent), transparent);
+  transform-origin: left; animation: direction-line-in 0.9s var(--ease) 250ms both;
 }
 
 /* ---------- Вопросы ---------- */
@@ -177,11 +179,11 @@ textarea.fb-input { resize: none; overflow: hidden; }
   flex: none; display: inline-grid; place-items: center;
   width: 32px; height: 32px; border-radius: 50%;
   background: var(--color-accent); color: var(--on-accent);
-  font-size: var(--fs-small); font-weight: 700; font-variant-numeric: tabular-nums;
+  font-size: var(--fs-small); font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .fb-select {
   min-width: 0; height: 36px; padding: 0 8px;
-  border: 1px solid var(--color-border); border-radius: 8px;
+  border: 1px solid var(--color-border); border-radius: var(--radius);
   background: var(--color-surface-elevated); color: var(--color-text-primary);
   font: inherit; font-size: var(--fs-small); font-weight: 600; cursor: pointer;
 }
@@ -210,7 +212,7 @@ textarea.fb-input { resize: none; overflow: hidden; }
 .fb-points-label { display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); }
 .fb-points {
   width: 68px; height: 36px; padding: 0 8px;
-  border: 1px solid var(--color-border); border-radius: 8px;
+  border: 1px solid var(--color-border); border-radius: var(--radius);
   background: var(--color-background); color: var(--color-text-primary);
   font: inherit; font-size: 1rem;
 }
@@ -236,12 +238,12 @@ textarea.fb-input { resize: none; overflow: hidden; }
 
 /* ---------- Добавление вопроса ---------- */
 .fb-add { margin-top: 14px; padding: 18px; border: 1px dashed var(--color-border); border-radius: var(--fb-radius-sheet); }
-.fb-add h2 { margin-bottom: 12px; font-size: var(--fs-small); font-weight: 700; }
+.fb-add h2 { margin-bottom: 12px; font-size: var(--fs-small); font-weight: 600; }
 .fb-add-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .fb-add-grid button {
   display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
   padding: 14px 12px;
-  border: 1px solid var(--color-border); border-radius: 10px;
+  border: 1px solid var(--color-border); border-radius: var(--radius);
   background: var(--color-surface);
   font-size: var(--fs-small); font-weight: 600; line-height: 1.35; text-align: left;
   cursor: pointer; transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease);
@@ -273,10 +275,10 @@ textarea.fb-input { resize: none; overflow: hidden; }
   display: flex; align-items: center; gap: 20px; white-space: nowrap;
   padding: 6px 8px 6px 18px;
   background: var(--color-surface-elevated);
-  border: 1px solid var(--color-border); border-radius: 10px;
+  border: 1px solid var(--color-border); border-radius: var(--radius);
   box-shadow: var(--shadow-menu); font-size: var(--fs-small);
 }
-.fb-toast button { min-height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--color-accent); font-weight: 700; cursor: pointer; }
+.fb-toast button { min-height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--color-accent); font-weight: 600; cursor: pointer; }
 
 /* ---------- Адаптивность ---------- */
 @media (max-width: 920px) {
@@ -309,3 +311,16 @@ textarea.fb-input { resize: none; overflow: hidden; }
   .fb-switch button { flex: 1; }
   .fb { --fb-bar-h: 118px; }
 }
+
+/* ---------- Движение, как на nmchv.ru ---------- */
+.fb-switch button, .fb-outline button, .fb-icon, .fb-link, .fb-toast button, .fb-select, .fb-datetime, .fb-points, .fb-sheet {
+  transition: color 0.25s var(--ease), background-color 0.25s var(--ease), border-color 0.25s var(--ease), box-shadow 0.35s var(--ease);
+}
+.fb-add-grid button { transition: border-color 0.3s var(--ease), background-color 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease); }
+.fb-add-grid button:hover { transform: translateY(-4px); box-shadow: var(--shadow-card); }
+.fb-add-grid svg { transition: transform 0.35s var(--ease); }
+.fb-add-grid button:hover svg { transform: translate(3px, -2px); }
+/* backwards: после анимации transform не остаётся и не ломает закреплённые блоки */
+.fb-gate:not([hidden]), .fb-done:not([hidden]), .fb-main, .fb-rail, .fb-question, #fb-preview > * { animation: fade-up 0.55s var(--ease) backwards; }
+.fb-toast:not([hidden]) { animation: fade-in 0.3s var(--ease) backwards; }
+@media (prefers-reduced-motion: reduce) { .fb-add-grid button:hover, .fb-add-grid button:hover svg { transform: none; } }
