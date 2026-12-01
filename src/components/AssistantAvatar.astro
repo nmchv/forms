@@ -17,7 +17,8 @@ const { class: className = '' } = Astro.props;
   <span class="assistant-badge" id="assistant-badge" hidden>0</span>
 </button>
 
-<style>
+<style is:global>
+  .has-avatar-widget #assistant-avatar { display: none; }
   #assistant-avatar {
     position: fixed;
     bottom: 24px;

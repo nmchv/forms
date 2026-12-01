@@ -109,14 +109,14 @@ const { open = false } = Astro.props;
           <label class="assistant-field-label">Связанная анкета (необязательно)</label>
           <input class="assistant-field-input" name="form_id" type="text" placeholder="ID анкеты" />
         </div>
-        <button class="assistant-btn-submit" type="button">Отправить обращение</button>
+        <button class="assistant-btn-submit" type="submit">Отправить обращение</button>
         <p class="assistant-form-status" id="assistant-form-status"></p>
       </form>
     </section>
   </div>
 </div>
 
-<style>
+<style is:global>
   #assistant-panel {
     position: fixed;
     bottom: 96px;
@@ -191,7 +191,14 @@ const { open = false } = Astro.props;
   .assistant-nav-item--active { color: var(--color-accent); border-bottom-color: var(--color-accent); }
   .assistant-nav-item:hover { color: var(--color-text-primary); background: var(--color-surface-elevated); }
 
+  /* с 3D-аватаром (96px) панель встаёт над ним */
+  .has-avatar-widget #assistant-panel {
+    bottom: calc(130px + env(safe-area-inset-bottom));
+    max-height: min(72vh, calc(100vh - 150px));
+  }
+
   .assistant-panel-content {
+    min-height: 0;
     flex: 1; overflow-y: auto; display: flex; flex-direction: column;
   }
   .assistant-section { display: none; padding: 16px; animation: assistant-fade 0.2s var(--ease) both; }

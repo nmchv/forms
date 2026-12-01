@@ -9,6 +9,9 @@ async function sync() {
   if (!session) {
     widget?.destroy();
     widget = undefined;
+    // гостю возвращаем обычную кнопку помощника
+    document.documentElement.classList.remove('has-avatar-widget');
+    window.dispatchEvent(new CustomEvent('assistant:refresh'));
     return;
   }
 
@@ -29,8 +32,11 @@ async function sync() {
     config,
     size: 'small',
     dialog: false,
-    onClick: () => location.assign('https://www.login.nmchv.ru/#profile'),
+    onClick: () => window.dispatchEvent(new CustomEvent('assistant:toggle')),
   });
+  // аватар заменяет кнопку помощника; счётчик уведомлений обновляется заново
+  document.documentElement.classList.add('has-avatar-widget');
+  window.dispatchEvent(new CustomEvent('assistant:refresh'));
 }
 
 export function initAvatarWidget() {

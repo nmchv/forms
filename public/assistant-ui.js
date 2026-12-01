@@ -10,12 +10,22 @@
     console.warn('[nmchv Assistant] Supabase URL или ANON_KEY не заданы. Проверьте PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
   }
 
+  // токен вошедшего пользователя (его хранит и обновляет supabase-js, см. src/lib/supabase.ts)
+  function accessToken() {
+    try {
+      var session = JSON.parse(localStorage.getItem('nmchv-forms-auth') || 'null');
+      return (session && session.access_token) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function supabaseRpc(functionName, params) {
     return fetch(SUPABASE_URL + '/rest/v1/rpc/' + functionName, {
       method: 'POST',
       headers: {
         apikey: SUPABASE_ANON_KEY,
-        Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
+        Authorization: 'Bearer ' + (accessToken() || SUPABASE_ANON_KEY),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(params || {}),
@@ -66,11 +76,15 @@
     if (avatar) avatar.setAttribute('aria-expanded', 'false');
   }
 
+  function togglePanel() {
+    if (panel && !panel.hidden && panel.classList.contains('assistant-panel--open')) closePanel();
+    else openPanel();
+  }
+
+  window.addEventListener('assistant:toggle', togglePanel);
+
   if (avatar) {
-    avatar.addEventListener('click', function () {
-      if (panel && !panel.hidden && panel.classList.contains('assistant-panel--open')) closePanel();
-      else openPanel();
-    });
+    avatar.addEventListener('click', togglePanel);
   }
   if (closeBtn) {
     closeBtn.addEventListener('click', closePanel);
@@ -79,6 +93,8 @@
   document.addEventListener('click', function (e) {
     if (!panel || panel.hidden) return;
     var target = e.target;
+    // клик по 3D-аватару не считается кликом «мимо», иначе панель сразу закроется
+    if (target.closest && target.closest('.nmchv-avatar-widget')) return;
     if (!panel.contains(target) && !avatar?.contains(target)) {
       closePanel();
     }
@@ -95,7 +111,9 @@
       item.setAttribute('aria-selected', String(isActive));
     });
     sections.forEach(function (sec) {
-      sec.hidden = sec.id !== 'assistant-section-' + name;
+      var isCurrent = sec.id === 'assistant-section-' + name;
+      sec.hidden = !isCurrent;
+      sec.classList.toggle('assistant-section--active', isCurrent);
     });
     if (name === 'notifications') loadNotificationsSection();
     if (name === 'surveys') loadStatsSection();
@@ -137,14 +155,22 @@
 
   // ---------- Уведомления ----------
 
+  function setUnread(count) {
+    badge.textContent = String(count);
+    badge.hidden = count === 0;
+    if (avatar) avatar.classList.toggle('assistant-avatar--notify', count > 0);
+    // точка на 3D-аватаре
+    var widget = document.querySelector('.nmchv-avatar-widget');
+    if (widget) widget.dataset.notify = String(count > 0);
+  }
+
   function refreshBadge() {
     if (!badge) return;
+    if (!accessToken()) { setUnread(0); return; }
     supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
       var count = (notifications || []).filter(function (n) { return !n.read_at; }).length;
-      badge.textContent = String(count);
-      badge.hidden = count === 0;
-      if (avatar && count > 0) avatar.classList.add('assistant-avatar--notify');
-    }).catch(function () { badge.hidden = true; });
+      setUnread(count);
+    }).catch(function () { setUnread(0); });
   }
 
   function loadNotificationsSection() {
@@ -268,6 +294,8 @@
       });
     });
   }
+
+  window.addEventListener('assistant:refresh', refreshBadge);
 
   refreshBadge();
 })();
