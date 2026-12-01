@@ -47,7 +47,7 @@ export function initMyForms() {
       root.replaceChildren(...forms.map((f) => {
         const facts = [kindName(f.kind), `создана ${formatDate(f.created_at)}`];
         if (f.time_limit_minutes) facts.push(`таймер ${f.time_limit_minutes} мин`);
-        return el('article', { class: 'fb-sheet lv-card' },
+        return el('article', { class: 'fb-sheet lv-card', 'data-kind': f.kind },
           el('h2', {}, f.title),
           el('p', { class: 'fb-pv-points' }, facts.join(', ')),
           el('div', { class: 'lv-actions' },
@@ -118,6 +118,7 @@ export function initResults() {
 
   function render(data: Results) {
     document.title = `Результаты: ${data.title} | Формы`;
+    root.closest<HTMLElement>('.fb')!.dataset.kind = data.kind;
     const isClosed = !!data.closes_at && new Date(data.closes_at).getTime() <= Date.now();
     const facts = [kindName(data.kind), answersCount(data.responses.length)];
     if (data.in_progress) facts.push(`не отправили: ${data.in_progress}`);

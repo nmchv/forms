@@ -9,7 +9,7 @@
 
   var KEY = 'forms-theme';
   var DEFAULT = 'system';
-  var COLORS = { dark: '#08090b', light: '#f5f7fa' };
+  var COLORS = { dark: '#101629', light: '#e8ecf8' };
   var LABELS = {
     ru: ['Включить светлую тему', 'Включить тёмную тему'],
     en: ['Switch to light theme', 'Switch to dark theme']

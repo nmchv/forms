@@ -79,6 +79,7 @@ export function initTake() {
     try {
       const state = await rpc<State>('forms_live_state', { p_form: formId, p_start: start });
       document.title = `${state.title} | Формы`;
+      root.closest<HTMLElement>('.fb')!.dataset.kind = state.kind;
       // анкету начинать отдельной кнопкой незачем
       if (state.status === 'ready' && state.kind === 'form' && !start) return load(true);
       render(state);

@@ -1,52 +1,47 @@
 ---
-interface Props {}
 const forms = [
   {
+    kind: 'form',
     title: 'Анкета ученика',
     desc: 'Вопросы без оценки. Ответы участников увидит автор.',
+    tags: ['Результаты по участникам', 'Срок приёма ответов'],
     href: '/forms?kind=form',
     action: 'Создать анкету',
-    art: '<svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="140" rx="8" fill="var(--color-background)"/><path d="M20 40h160v80H20z" stroke="var(--color-border)" stroke-width="1"/><circle cx="40" cy="50" r="4" fill="var(--color-accent)"/><circle cx="70" cy="80" r="4" fill="var(--color-accent)"/><circle cx="100" cy="100" r="4" fill="var(--color-accent)"/><path d="M130 40Q160 40 160 70Q160 100 130 100" stroke="var(--color-accent)" stroke-width="2" fill="none"/></svg>',
+    glyph: '<circle cx="24" cy="24" r="18"/><circle class="fill" cx="24" cy="24" r="8"/>',
   },
   {
+    kind: 'test',
     title: 'Тест по предмету',
-    desc: 'Баллы, правильные ответы после сдачи и таймер.',
+    desc: 'Баллы считаются сами, а после сдачи ученик видит правильные ответы.',
+    tags: ['Таймер на прохождение', 'Срок приёма ответов'],
     href: '/forms?kind=test',
     action: 'Создать тест',
-    art: '<svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="140" rx="8" fill="var(--color-background)"/><path d="M20 40h160v80H20z" stroke="var(--color-border)" stroke-width="1"/><rect x="40" y="60" width="24" height="24" stroke="var(--color-accent)" stroke-width="2" fill="none"/><rect x="70" y="80" width="24" height="24" stroke="var(--color-accent)" stroke-width="2" fill="none"/><rect x="100" y="100" width="24" height="24" stroke="var(--color-accent)" stroke-width="2" fill="none"/><path d="M52 72L58 78L66 70" stroke="var(--color-accent)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    glyph: '<rect x="7" y="7" width="34" height="34" rx="9"/><path d="m16 25 6 6 11-13"/>',
   },
   {
+    kind: 'feedback',
     title: 'Опрос обратной связи',
     desc: 'Сбор отзывов от учеников и родителей.',
+    tags: [],
     href: '/cabinet',
     action: 'Открыть форму',
-    art: '<svg viewBox="0 0 200 140" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="200" height="140" rx="8" fill="var(--color-background)"/><path d="M20 40h160v80H20z" stroke="var(--color-border)" stroke-width="1"/><circle cx="40" cy="60" r="8" fill="none" stroke="var(--color-accent)" stroke-width="2"/><circle cx="100" cy="80" r="6" fill="none" stroke="var(--color-accent)" stroke-width="2"/><circle cx="160" cy="100" r="4" fill="none" stroke="var(--color-accent)" stroke-width="2"/><path d="M40 80Q80 110 100 80Q120 50 140 80" stroke="var(--color-accent)" stroke-width="2" fill="none"/></svg>',
+    glyph: '<path d="M7 10h34v24H22l-9 7v-7H7z"/><path d="M16 19h16M16 26h10"/>',
   },
 ];
 ---
 <section id="forms" class="section" aria-labelledby="forms-title">
   <div class="container">
-    <div class="section-head" data-reveal style="--d:60ms">
-      <span class="section-index">01</span>
-      <h2 id="forms-title">Формы</h2>
-      <p>Выберите, что нужно: анкета, тест или обратная связь.</p>
-    </div>
-
-    <div class="forms-grid">
-      {forms.map((f, i) => (
-        <article class="card is-link" data-reveal style={`--d:${100 + i * 80}ms`}>
-          <div class="card-art" aria-hidden="true">
-            <Fragment set:html={f.art} />
-          </div>
-          <div class="card-body">
-            <div class="card-meta">
-              <span class="card-index">{String(i + 1).padStart(2, '0')}</span>
-              <span class="status" data-status="live">Активно</span>
-            </div>
+    <h2 id="forms-title">Что вы хотите создать?</h2>
+    <div class="kinds">
+      {forms.map((f) => (
+        <article class="kind" data-kind={f.kind}>
+          <div class="kind-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></div>
+          <div class="kind-text">
             <h3>{f.title}</h3>
             <p>{f.desc}</p>
-            <a href={f.href} class="go">{f.action}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+            {f.tags.length > 0 && <ul>{f.tags.map((t) => <li>{t}</li>)}</ul>}
           </div>
+          <div class="kind-action"><a href={f.href} class="btn kind-go">{f.action}</a></div>
         </article>
       ))}
     </div>

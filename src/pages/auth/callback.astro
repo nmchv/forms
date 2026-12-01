@@ -3,13 +3,12 @@ import Layout from '../../layouts/Base.astro';
 ---
 <Layout title="Авторизация | Формы">
   <div class="page page-split">
-    <div class="page-head" data-reveal>
-      <p class="eyebrow">Единый вход</p>
+    <div class="page-head">
       <h1>Авторизация через nmchv</h1>
       <p id="callback-status" role="status" aria-live="polite">Обработка ответа от центральной системы…</p>
     </div>
 
-    <div class="auth-card" data-reveal style="--d:120ms">
+    <div class="auth-card">
       <div class="state-block" id="callback-content">
         <div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Перенаправление на страницу, с которой вы начали вход…</p></div>
       </div>

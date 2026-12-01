@@ -30,6 +30,7 @@
 
 /* Результат теста */
 .lv-score-value { font-size: clamp(1.8rem, 1.4rem + 2vw, 2.6rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; }
+.lv-card { border-left: 6px solid var(--color-accent); }
 .lv-review h2, .lv-card h2 { font-size: 1.15rem; font-weight: 600; line-height: 1.4; }
 .lv-review.is-right { border-left: 5px solid var(--color-success); }
 .lv-review.is-wrong { border-left: 5px solid var(--color-danger); }

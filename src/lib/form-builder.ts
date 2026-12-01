@@ -75,6 +75,7 @@ export function initFormBuilder() {
   const isTest = kind === 'test';
   const heading = isTest ? 'Новый тест' : 'Новая анкета';
   document.title = `${heading} | Формы`;
+  document.querySelector<HTMLElement>('.fb')!.dataset.kind = kind;
   document.querySelectorAll('[data-heading]').forEach((node) => { node.textContent = heading; });
   $('fb-title').setAttribute('placeholder', isTest ? 'Название теста' : 'Название анкеты');
   $('fb-limit-row').hidden = !isTest;

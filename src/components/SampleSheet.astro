@@ -1,0 +1,66 @@
+---
+// Живой пример на главной: показывает, чем анкета отличается от теста. Ничего не отправляет.
+const options = ['5', '6', '8'];
+---
+<section class="sample" id="sample" data-kind="test" aria-label="Пример вопроса">
+  <span class="marks" aria-hidden="true"></span>
+  <div class="sample-body">
+    <div class="sample-modes" role="group" aria-label="Что показать">
+      <button type="button" data-mode="test" aria-pressed="true">Тест</button>
+      <button type="button" data-mode="form" aria-pressed="false">Анкета</button>
+    </div>
+    <fieldset>
+      <legend id="sample-question">Сколько сторон у шестиугольника?</legend>
+      <div id="sample-options">
+        {options.map((o, i) => (
+          <label class="bubble"><input type="radio" name="sample" value={i} /><i aria-hidden="true"></i><span>{o}</span><small></small></label>
+        ))}
+      </div>
+    </fieldset>
+    <p class="sample-result" id="sample-result" role="status">Это пример: выберите ответ. Никуда он не отправится.</p>
+  </div>
+</section>
+
+<script>
+  const sheet = document.getElementById('sample') as HTMLElement;
+  const question = document.getElementById('sample-question') as HTMLElement;
+  const result = document.getElementById('sample-result') as HTMLElement;
+  const rows = Array.from(sheet.querySelectorAll<HTMLElement>('.bubble'));
+  const samples = {
+    test: { question: 'Сколько сторон у шестиугольника?', options: ['5', '6', '8'], correct: 1 },
+    form: { question: 'Как вам удобнее выполнять задания?', options: ['Самостоятельно', 'В паре', 'В группе'], correct: -1 },
+  };
+  let mode: keyof typeof samples = 'test';
+
+  function paint() {
+    const picked = rows.findIndex((r) => r.querySelector('input')!.checked);
+    const { correct } = samples[mode];
+    rows.forEach((row, i) => {
+      const right = mode === 'test' && picked >= 0 && i === correct;
+      const wrong = mode === 'test' && i === picked && i !== correct;
+      row.classList.toggle('is-right', right);
+      row.classList.toggle('is-wrong', wrong);
+      row.querySelector('small')!.textContent = right ? 'правильный' : wrong ? 'неверно' : '';
+    });
+    if (picked < 0) result.textContent = 'Это пример: выберите ответ. Никуда он не отправится.';
+    else if (mode === 'test') result.textContent = 'В настоящем тесте правильный ответ виден только после сдачи всей работы.';
+    else result.textContent = 'В анкете нет верных и неверных ответов. Их увидит только автор.';
+  }
+
+  sheet.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => {
+    button.addEventListener('click', () => {
+      mode = button.dataset.mode as keyof typeof samples;
+      sheet.dataset.kind = mode;
+      sheet.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+      question.textContent = samples[mode].question;
+      rows.forEach((row, i) => {
+        row.querySelector('span')!.textContent = samples[mode].options[i];
+        row.querySelector('input')!.checked = false;
+      });
+      paint();
+    });
+  });
+  rows.forEach((row) => row.querySelector('input')!.addEventListener('change', paint));
+  // браузер может восстановить выбор после возврата на страницу
+  rows.forEach((row) => { row.querySelector('input')!.checked = false; });
+</script>
