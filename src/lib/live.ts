@@ -117,9 +117,3 @@ export function closingControl(formId: string, closesAt: string | null, isClosed
   }
   return el('div', { class: 'lv-closing' }, el('p', {}, status), row, error);
 }
-
-/** Адрес, на который нужно вернуться после единого входа (читает auth/callback) */
-export const RETURN_KEY = 'forms-return-to';
-export function rememberReturn() {
-  try { sessionStorage.setItem(RETURN_KEY, location.pathname + location.search); } catch { /* вернёмся на главную */ }
-}

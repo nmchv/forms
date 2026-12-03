@@ -2,7 +2,8 @@
 // Пользовательский текст попадает в DOM только через textContent / value (без innerHTML).
 import { resolveAuth } from './auth';
 import { $, el, plural } from './dom';
-import { copyButton, formLink, formatDate, rememberReturn, resultsLink, rpc, toLocalInput, type Kind, type QuestionType } from './live';
+import { initiateSSO } from './sso';
+import { copyButton, formLink, formatDate, resultsLink, rpc, toLocalInput, type Kind, type QuestionType } from './live';
 
 interface Option { id: string; text: string; correct: boolean }
 interface Question {
@@ -634,7 +635,7 @@ export function initFormBuilder() {
         persist();
         showAlert('Сессия закончилась. Копия осталась в этом браузере: войдите снова под тем же аккаунтом.', {
           label: 'Перейти ко входу',
-          run: () => location.assign('/login'),
+          run: () => initiateSSO(),
         });
         return;
       }
@@ -734,11 +735,16 @@ export function initFormBuilder() {
   /* ---------- Доступ ---------- */
   function showGate(message: string, link?: { href: string; label: string }) {
     gate.replaceChildren(el('h1', {}, heading), el('p', {}, message));
-    if (link) gate.append(el('a', { href: link.href, class: 'btn' }, link.label));
+    if (link) {
+      if (link.href === '/login') {
+        const button = el('button', { type: 'button', class: 'btn' }, link.label);
+        button.addEventListener('click', initiateSSO);
+        gate.append(button);
+      } else {
+        gate.append(el('a', { href: link.href, class: 'btn' }, link.label));
+      }
+    }
   }
-
-  // если вход понадобится, после него вернёмся в этот конструктор
-  rememberReturn();
 
   async function start() {
     let result: Awaited<ReturnType<typeof resolveAuth>>;

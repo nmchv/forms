@@ -2,7 +2,7 @@
 import { supabase } from './supabase';
 import { initiateSSO } from './sso';
 import { $, el, plural } from './dom';
-import { formatDate, rememberReturn, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
+import { formatDate, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
 
 interface ReviewQuestion extends LiveQuestion {
   answer: Answer | null;
@@ -61,7 +61,6 @@ export function initTake() {
   }
 
   function askLogin() {
-    rememberReturn();
     const button = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
     button.addEventListener('click', () => initiateSSO());
     message('Войдите, чтобы ответить', 'Ответы принимаются только от пользователей nmchv. После входа вы вернётесь на эту страницу.', button);

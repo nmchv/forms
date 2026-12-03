@@ -1,110 +1,18 @@
 ---
-import Layout from '../../layouts/Base.astro';
 ---
-<Layout title="Авторизация | Формы">
-  <div class="page page-split">
-    <div class="page-head">
-      <h1>Авторизация через nmchv</h1>
-      <p id="callback-status" role="status" aria-live="polite">Обработка ответа от центральной системы…</p>
-    </div>
-
-    <div class="auth-card">
-      <div class="state-block" id="callback-content">
-        <div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Перенаправление на страницу, с которой вы начали вход…</p></div>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    import { supabase } from '../../lib/supabase';
-    import { getReturnTo } from '../../lib/sso';
-    import { RETURN_KEY } from '../../lib/live';
-
-    const CALLBACK_HOST = 'www.forms.nmchv.ru';
-    const status = document.getElementById('callback-status') as HTMLElement;
-    const content = document.getElementById('callback-content') as HTMLElement;
-
-    function fail(title: string, message: string) {
-      status.textContent = title;
-      content.replaceChildren();
-      const p = document.createElement('p');
-      p.textContent = message;
-      const a = document.createElement('a');
-      a.href = '/login';
-      a.className = 'btn';
-      a.textContent = 'Попробовать снова';
-      content.append(p, a);
-    }
-
-    (function canonicalize() {
-      if (location.hostname === 'forms.nmchv.ru') {
-        location.replace(`https://${CALLBACK_HOST}${location.pathname}${location.search}${location.hash}`);
-      }
-    })();
-
-    // Страница, с которой начали вход. Принимаются только внутренние пути.
-    function returnTarget() {
-      let saved: string | null = null;
-      try {
-        saved = sessionStorage.getItem(RETURN_KEY);
-        sessionStorage.removeItem(RETURN_KEY);
-      } catch { /* хранилище недоступно */ }
-      return saved && /^\/(?![\/\\])/.test(saved) ? saved : getReturnTo('/');
-    }
-
-    async function handleCallback() {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const errorParam = params.get('error');
-        const errorDescription = params.get('error_description');
-
-        if (errorParam) {
-          fail('Ошибка авторизации', errorDescription || 'Целевая система вернула ошибку входа.');
-          return;
-        }
-
-        const accessToken = params.get('access_token');
-        const refreshToken = params.get('refresh_token');
-
-        if (!accessToken || !refreshToken) {
-          const { data: { session } } = await supabase.auth.getSession();
-          if (session?.user) {
-            window.location.replace(returnTarget());
-            return;
-          }
-          fail('Токены сессии не получены.', 'Не удалось установить сессию. Пожалуйста, попробуйте войти ещё раз.');
-          return;
-        }
-
-        history.replaceState(null, document.title, window.location.pathname);
-
-        const { data, error } = await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-
-        console.error('[Callback] setSession result:', { error, hasSession: !!data.session, userId: data.session?.user?.id });
-
-        if (error || !data.session?.user) {
-          fail('Не удалось установить сессию на формы.', error?.message || 'Сессия не валидна.');
-          return;
-        }
-
-        const { data: { user }, error: userError } = await supabase.auth.getUser();
-        console.error('[Callback] getUser result:', { userError, userId: user?.id, sessionUserId: data.session.user.id });
-
-        if (userError || !user || user.id !== data.session.user.id) {
-          fail('Сессия не прошла проверку.', 'Попробуйте войти ещё раз.');
-          return;
-        }
-
-        status.textContent = `Вход выполнен. Перенаправление…`;
-        window.location.replace(returnTarget());
-      } catch (err) {
-        fail('Ошибка при обработке авторизации.', err instanceof Error ? err.message : String(err));
-      }
-    }
-
-    handleCallback();
-  </script>
-</Layout>
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Вход | Формы</title>
+    <script is:inline>
+      history.replaceState(null, '', location.pathname);
+      location.replace('/login');
+    </script>
+  </head>
+  <body>
+    <p>Способ входа устарел. <a href="/login">Перейти ко входу</a>.</p>
+  </body>
+</html>

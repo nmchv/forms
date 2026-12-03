@@ -1,6 +1,6 @@
 /*!
  * Переключатель светлой/тёмной темы для экосистемы nmchv.ru
- * (nmchv.ru · wiki.nmchv.ru · geotrainer.nmchv.ru).
+ * (www.nmchv.ru · www.wiki.nmchv.ru · www.geotrainer.nmchv.ru).
  *
  * Один и тот же файл лежит во всех трёх проектах. Подключается в <head>
  * синхронным <script src="…/theme.js"></script> — так тема выставляется

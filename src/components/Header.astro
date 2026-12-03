@@ -16,7 +16,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
       <nav class="nav" aria-label="Основная навигация">
         <a href="/" data-nav="home" aria-current={current('/')}>Главная</a>
         <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
-        <a href="https://nmchv.ru" target="_blank" rel="noopener noreferrer" data-nav="main">Основной сайт</a>
+        <a href="https://www.nmchv.ru" target="_blank" rel="noopener noreferrer" data-nav="main">Основной сайт</a>
         <a href="https://www.login.nmchv.ru" target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
       </nav>
       <ThemeToggle lang="ru" />
@@ -73,7 +73,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
   }
 
   authBtn?.addEventListener('click', () => {
-    initiateSSO(document.referrer || '/');
+    initiateSSO();
   });
 
   logoutBtn?.addEventListener('click', async () => {

@@ -1,7 +1,7 @@
 ---
 interface Props {}
 const ecosystem = [
-  { href: 'https://www.diary.nmchv.ru', label: 'Дневник учителя' },
+  { href: 'https://www.teacher.nmchv.ru', label: 'Дневник учителя' },
   { href: 'https://www.geotrainer.nmchv.ru', label: 'Геотренажер' },
   { href: 'https://www.tutor.nmchv.ru', label: 'Тьюторская платформа' },
   { href: 'https://www.exam.nmchv.ru', label: 'Exam trainer' },
@@ -27,7 +27,7 @@ const ecosystem = [
       <nav aria-label="Экосистема nmchv">
         <h2 class="footer-title">Другие сервисы nmchv</h2>
         <ul class="footer-links">
-          <li><a href="https://nmchv.ru/" target="_blank" rel="noopener noreferrer">nmchv.ru</a></li>
+          <li><a href="https://www.nmchv.ru/" target="_blank" rel="noopener noreferrer">nmchv.ru</a></li>
           {ecosystem.map((s) => (
             <li><a href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a></li>
           ))}

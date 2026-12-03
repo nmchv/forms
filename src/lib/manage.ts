@@ -1,6 +1,7 @@
 // Страницы автора: список своих форм и результаты
 import { $, el, plural } from './dom';
-import { closingControl, copyButton, formLink, formatDate, rememberReturn, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
+import { initiateSSO } from './sso';
+import { closingControl, copyButton, formLink, formatDate, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
 
 interface MyForm {
   id: string; title: string; kind: Kind; created_at: string;
@@ -23,8 +24,9 @@ const answersCount = (n: number) => plural(n, 'ответ', 'ответа', 'о�
 function showError(root: HTMLElement, err: any, reload: () => void) {
   const box = el('section', { class: 'fb-sheet lv-message' }, el('p', { class: 'fb-pv-text' }, err?.message || String(err)));
   if (err instanceof LiveError && err.code === 'auth_required') {
-    rememberReturn();
-    box.append(el('div', { class: 'lv-actions' }, el('a', { href: '/login', class: 'btn' }, 'Войти')));
+    const button = el('button', { type: 'button', class: 'btn' }, 'Войти');
+    button.addEventListener('click', initiateSSO);
+    box.append(el('div', { class: 'lv-actions' }, button));
   } else {
     const button = el('button', { type: 'button', class: 'btn' }, 'Попробовать ещё раз');
     button.addEventListener('click', reload);
