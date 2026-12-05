@@ -18,10 +18,8 @@ import '../styles/live.css';
 
   <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
      (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
-  <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
-     (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
      прямо здесь тем же кодом, что и обычная страница формы (src/lib/take.ts). URL не меняется. -->
-  <script type="module">
+  <script>
     import { initTake } from '../lib/take';
 
     const match = location.pathname.match(/^\/(?:form|f)\/([A-Za-z0-9_-]+)\/?$/);
