@@ -9,8 +9,11 @@ const { slug } = Astro.params as Params;
 // Страница открывается по короткой ссылке /form/<slug> без авторизации.
 // Только шапка и форма — без подвала, виджетов и прочих блоков сайта.
 export const prerender = true;
-export function getStaticPaths() {
-  return [];
+export async function getStaticPaths() {
+  const { supabase } = await import('../../lib/supabase');
+  const { data } = await supabase.rpc('forms_live_list_slugs');
+  const slugs = (data ?? []) as { slug: string }[];
+  return slugs.map((s) => ({ params: { slug: s.slug } }));
 }
 ---
 <Layout title="Анкета | Формы">

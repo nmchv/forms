@@ -10,8 +10,11 @@ const { slug } = Astro.params as Params;
 // Идентификатор формы разрешается на клиенте через RPC forms_live_form_by_slug,
 // чтобы URL в браузере остался коротким (без редиректа на UUID).
 export const prerender = true;
-export function getStaticPaths() {
-  return [];
+export async function getStaticPaths() {
+  const { supabase } = await import('../../lib/supabase');
+  const { data } = await supabase.rpc('forms_live_list_slugs');
+  const slugs = (data ?? []) as { slug: string }[];
+  return slugs.map((s) => ({ params: { slug: s.slug } }));
 }
 ---
 <Layout title="Анкета | Формы">
