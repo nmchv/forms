@@ -22,5 +22,5 @@ const supabaseKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
   <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
      (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
      прямо здесь — данные загружаются из Supabase на клиенте, URL в браузере не меняется. -->
-  <script type="module" src="/form-fallback.js" data-url={supabaseUrl} data-key={supabaseKey}></script>
+  <script is:inline src="/form-fallback.js" data-url={supabaseUrl} data-key={supabaseKey}></script>
 </Layout>
