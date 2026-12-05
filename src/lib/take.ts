@@ -407,8 +407,20 @@ export function initTake() {
       await load();
       return;
     }
-    anonymous = true;
-    renderEmail();
+    // Нет сессии: проверяем, разрешен ли анонимный доступ к этой форме.
+    try {
+      const info = await rpc<{ kind: Kind; allow_anonymous: boolean; title: string }>('forms_live_form_public', { p_form: formId });
+      if (!info.allow_anonymous) {
+        document.title = `${info.title} | Формы`;
+        const btn = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
+        btn.addEventListener('click', () => initiateSSO());
+        return message('Требуется вход', `Форма «${info.title}» доступна только пользователям экосистемы. Войдите в аккаунт nmchv.`, btn);
+      }
+      anonymous = true;
+      renderEmail();
+    } catch {
+      message('Не удалось открыть', 'Форма не найдена.', retry());
+    }
   }
 
   start().catch(fail);

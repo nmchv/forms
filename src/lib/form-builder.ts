@@ -27,6 +27,7 @@ interface Draft {
   closesAt: string;
   timed: boolean;
   minutes: number;
+  allowAnonymous: boolean;
   questions: Question[];
 }
 
@@ -50,7 +51,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const uuid = () => crypto.randomUUID();
 const newOption = (text = ''): Option => ({ id: uid(), text, correct: false });
 const emptyDraft = (): Draft => ({
-  requestId: uuid(), title: '', description: '', closes: false, closesAt: '', timed: false, minutes: 30, questions: [],
+  requestId: uuid(), title: '', description: '', closes: false, closesAt: '', timed: false, minutes: 30, allowAnonymous: false, questions: [],
 });
 
 function newQuestion(type: QuestionType): Question {
@@ -74,6 +75,7 @@ function icon(path: string) {
 export function initFormBuilder() {
   const kind: Kind = new URLSearchParams(location.search).get('kind') === 'test' ? 'test' : 'form';
   const isTest = kind === 'test';
+  const allowAnonymous = new URLSearchParams(location.search).get('anonymous') === '1';
   const heading = isTest ? 'Новый тест' : 'Новая анкета';
   document.title = `${heading} | Формы`;
   document.querySelector<HTMLElement>('.fb')!.dataset.kind = kind;
@@ -105,6 +107,7 @@ export function initFormBuilder() {
 
   let userId = '';
   let draft = emptyDraft();
+  draft.allowAnonymous = allowAnonymous;
   let saving = false;
   let showErrors = false;
   let persistTimer = 0;
@@ -494,6 +497,13 @@ export function initFormBuilder() {
     $('fb-closes-field').hidden = !draft.closes;
     $('fb-minutes-field').hidden = !draft.timed;
     closesInput.min = toLocalInput(new Date());
+    const anonRow = $('fb-anonymous-row');
+    const anonInput = $<HTMLInputElement>('fb-anonymous');
+    if (anonRow) {
+      anonRow.hidden = isTest;
+      anonInput.checked = draft.allowAnonymous;
+      anonInput.addEventListener('change', () => { draft.allowAnonymous = anonInput.checked; changed(); });
+    }
   }
 
   function renderAll() {
@@ -573,6 +583,7 @@ export function initFormBuilder() {
   function payload() {
     return {
       kind,
+      allow_anonymous: isTest ? false : draft.allowAnonymous,
       request_id: draft.requestId,
       title: draft.title.trim(),
       description: draft.description.trim(),
