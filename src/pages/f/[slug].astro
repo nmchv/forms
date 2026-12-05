@@ -11,18 +11,22 @@ const { slug } = Astro.params as Params;
 // чтобы URL в браузере остался коротким (без редиректа на UUID).
 export const prerender = true;
 export async function getStaticPaths() {
-  const url = import.meta.env.PUBLIC_SUPABASE_URL;
-  const key = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
-  const res = await fetch(`${url}/rest/v1/rpc/forms_live_list_slugs`, {
-    method: 'POST',
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-    },
-  });
-  const slugs = (await res.json()) as { slug: string }[] ?? [];
-  return slugs.map((s) => ({ params: { slug: s.slug } }));
+  try {
+    const url = import.meta.env.PUBLIC_SUPABASE_URL;
+    const key = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+    const res = await fetch(`${url}/rest/v1/rpc/forms_live_list_slugs`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      },
+    });
+    const slugs = (await res.json()) as { slug: string }[] ?? [];
+    return slugs.map((s) => ({ params: { slug: s.slug } }));
+  } catch {
+    return [];
+  }
 }
 ---
 <Layout title="Анкета | Формы">
