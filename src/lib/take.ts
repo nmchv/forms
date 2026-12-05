@@ -1,4 +1,5 @@
 // Прохождение анкеты или теста. Сроки и правильность проверяет база, здесь только интерфейс.
+// Анонимный пользователь указывает почту перед заполнением, затем отвечает без входа.
 import { supabase } from './supabase';
 import { initiateSSO } from './sso';
 import { $, el, plural } from './dom';
@@ -34,6 +35,8 @@ export function initTake() {
   const root = $('lv-root');
   const formId = new URLSearchParams(location.search).get('id') ?? '';
   let stopActive = () => {};
+  let email = '';
+  let anonymous = false;
 
   function show(...nodes: Node[]) {
     stopActive();
@@ -56,7 +59,10 @@ export function initTake() {
   };
 
   function fail(err: any) {
-    if (err instanceof LiveError && err.code === 'auth_required') return askLogin();
+    if (err instanceof LiveError && err.code === 'auth_required') {
+      if (anonymous) return message('Доступ недоступен', 'Попробуйте открыть форму позже.');
+      return askLogin();
+    }
     message('Не получилось открыть', err?.message || String(err), retry());
   }
 
@@ -64,6 +70,44 @@ export function initTake() {
     const button = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
     button.addEventListener('click', () => initiateSSO());
     message('Войдите, чтобы ответить', 'Ответы принимаются только от пользователей nmchv. После входа вы вернётесь на эту страницу.', button);
+  }
+
+  /** Экрана ввода почты для незарегистрированного пользователя. */
+  function renderEmail() {
+    const input = el('input', {
+      type: 'email', class: 'field-input', maxlength: 320,
+      placeholder: 'your@email.com', 'aria-label': 'Ваш адрес электронной почты',
+    });
+    const hint = el('p', { class: 'fb-pv-text' },
+      'Укажите свою почту — автор формы увидит, от кого пришли ответы. Регистрация не требуется.');
+    const button = el('button', { type: 'button', class: 'btn' }, 'Продолжить');
+    const alert = el('div', { class: 'fb-alert', role: 'alert', tabindex: -1, hidden: true });
+
+    function go() {
+      const value = input.value.trim();
+      if (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        alert.textContent = 'Укажите корректный адрес электронной почты.';
+        alert.hidden = false;
+        alert.focus({ preventScroll: true });
+        return;
+      }
+      email = value;
+      alert.hidden = true;
+      button.disabled = true;
+      button.textContent = 'Загружаем…';
+      load(true);
+    }
+
+    button.addEventListener('click', go);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+
+    show(
+      el('header', { class: 'fb-sheet fb-pv-head' },
+        el('p', { class: 'fb-pv-kind' }, 'Анкета обратной связи'),
+        el('h1', {}, 'Представьтесь')),
+      el('section', { class: 'fb-sheet' }, hint,
+        el('label', { class: 'fb-label' }, el('span', { class: 'visually-hidden' }, 'Ваш адрес электронной почты'), input),
+        el('div', { class: 'lv-actions' }, alert, button)));
   }
 
   function header(state: State, level: 'h1' | 'h2' = 'h1') {
@@ -76,10 +120,11 @@ export function initTake() {
 
   async function load(start = false) {
     try {
-      const state = await rpc<State>('forms_live_state', { p_form: formId, p_start: start });
+      const state = anonymous
+        ? await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_start: start })
+        : await rpc<State>('forms_live_state', { p_form: formId, p_start: start });
       document.title = `${state.title} | Формы`;
       root.closest<HTMLElement>('.fb')!.dataset.kind = state.kind;
-      // анкету начинать отдельной кнопкой незачем
       if (state.status === 'ready' && state.kind === 'form' && !start) return load(true);
       render(state);
     } catch (err) {
@@ -156,13 +201,13 @@ export function initTake() {
       if (!dirty || finished || submitting || left() <= 0) return;
       dirty = false;
       const snapshot = { ...answers };
-      // по очереди, чтобы старый запрос не перезаписал новый
       saving = saving.then(async () => {
         if (finished || submitting) return;
         try {
-          const ok = await rpc<boolean>('forms_live_save', { p_form: formId, p_answers: snapshot });
+          const ok = anonymous
+            ? await rpc<boolean>('forms_live_save_anonymous', { p_form: formId, p_answers: snapshot })
+            : await rpc<boolean>('forms_live_save', { p_form: formId, p_answers: snapshot });
           if (ok) saved.textContent = 'Ответы сохранены';
-          // сервер уже не принимает правки: срок изменил автор или попытка сдана в другой вкладке
           else if (isTest) void send(true);
           else void load();
         } catch {
@@ -198,7 +243,6 @@ export function initTake() {
           });
           box.append(el('label', { class: 'fb-pv-option' }, input, el('span', {}, option.text)));
         }
-        // радиокнопку нельзя снять щелчком, поэтому нужна отдельная кнопка
         if (type === 'radio' && !q.required) {
           const clear = el('button', { type: 'button', class: 'fb-link' }, 'Снять выбор');
           clear.addEventListener('click', () => {
@@ -235,7 +279,9 @@ export function initTake() {
       submit.textContent = auto ? 'Время вышло, отправляем…' : 'Отправляем…';
       try {
         await saving;
-        const next = await rpc<State>('forms_live_submit', { p_form: formId, p_answers: answers });
+        const next = anonymous
+          ? await rpc<State>('forms_live_submit_anonymous', { p_form: formId, p_email: email, p_answers: answers })
+          : await rpc<State>('forms_live_submit', { p_form: formId, p_answers: answers });
         finished = true;
         render(next);
       } catch (err: any) {
@@ -274,7 +320,6 @@ export function initTake() {
       }
       void send(false);
     });
-    // Enter в однострочном поле не должен отправлять всю форму
     form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); });
 
     let warned = false;
@@ -295,7 +340,6 @@ export function initTake() {
         announce.textContent = 'Осталась меньше минуты.';
         flush();
       }
-      // секунда запаса: часы сервера должны успеть дойти до конца срока
       if (ms <= -1000) {
         clearInterval(tick);
         if (isTest) void send(true);
@@ -321,7 +365,6 @@ export function initTake() {
     const score = el('section', { class: 'fb-sheet lv-score', tabindex: -1 },
       el('p', {}, 'Ваш результат'),
       el('p', { class: 'lv-score-value' }, state.max_score
-        // после «из» нужен родительный падеж: из 1 балла, из 3 баллов, из 21 балла
         ? `${state.score} из ${state.max_score} ${state.max_score % 10 === 1 && state.max_score % 100 !== 11 ? 'балла' : 'баллов'}`
         : 'Без автоматической оценки'));
     if (state.timed_out) score.append(el('p', { class: 'fb-pv-text' }, 'Тест сдан автоматически: время вышло.'));
@@ -360,8 +403,12 @@ export function initTake() {
       return;
     }
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return askLogin();
-    await load();
+    if (session) {
+      await load();
+      return;
+    }
+    anonymous = true;
+    renderEmail();
   }
 
   start().catch(fail);

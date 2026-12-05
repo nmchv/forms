@@ -8,7 +8,7 @@ interface MyForm {
   closes_at: string | null; time_limit_minutes: number | null; is_closed: boolean; responses: number;
 }
 interface Response {
-  id: string; name: string; started_at: string; submitted_at: string; timed_out: boolean;
+  id: string; name: string; email: string | null; started_at: string; submitted_at: string; timed_out: boolean;
   score: number | null; max_score: number | null;
   answers: Record<string, Answer>; marks: Record<string, boolean | null>;
 }
@@ -82,6 +82,7 @@ export function initResults() {
       const meta = [formatDate(r.submitted_at)];
       if (r.timed_out) meta.push('сдано по таймеру');
       const summary = el('summary', {}, el('span', { class: 'lv-name' }, r.name), el('small', {}, meta.join(', ')));
+      if (r.email && r.email !== r.name) summary.append(el('span', { class: 'lv-email' }, `(${r.email})`));
       if (r.max_score !== null) summary.append(el('b', {}, `${r.score} из ${r.max_score}`));
       return el('details', { class: 'fb-sheet lv-person' }, summary, ...data.questions.map((q, i) => {
         const mark = r.marks[q.id];
@@ -112,7 +113,8 @@ export function initResults() {
         }
       } else {
         if (q.correct?.length) box.append(el('p', { class: 'lv-answer is-right' }, el('small', {}, 'Правильный ответ'), q.correct.join(' / ')));
-        box.append(...given.map((r) => el('p', { class: 'lv-answer' }, el('small', {}, r.name), r.answers[q.id] as string)));
+        box.append(...given.map((r) => el('p', { class: 'lv-answer' },
+          el('small', {}, r.email ? `${r.name} (${r.email})` : r.name), r.answers[q.id] as string)));
       }
       return box;
     });
