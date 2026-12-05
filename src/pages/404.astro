@@ -1,0 +1,36 @@
+---
+import Layout from '../layouts/Base.astro';
+import '../styles/builder.css';
+import '../styles/live.css';
+---
+<Layout title="Не найдено | Формы">
+  <div class="page page-split">
+    <div class="page-head">
+      <h1>Страница не найдена</h1>
+      <p>Проверьте ссылку или вернитесь на главную.</p>
+    </div>
+    <div class="auth-card">
+      <div class="auth-actions" style="margin-top:24px">
+        <a href="/" class="btn">На главную</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- GitHub Pages отдаёт 404.html для любого不明ого пути. Короткая ссылка /f/<slug>
+       сохраняет свой URL: если путь похож на короткую ссылку, открываем форму прямо здесь. -->
+  <script is:inline>
+    (function () {
+      const match = location.pathname.match(/^\/f\/(GEO|MAP|ATLAS|GRID|TERRA)[A-Z0-9]{3}$/);
+      if (!match) return;
+      const slug = match[0].slice(3);
+      document.title = 'Анкета | Формы';
+      const main = document.getElementById('main');
+      if (!main) return;
+      main.innerHTML = '<div class="fb lv"><div class="lv-list" id="lv-root" data-slug="' + slug + '"><div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div></div></div>';
+      import('../lib/take').then(({ initTake }) => {
+        const root = document.getElementById('lv-root');
+      void initTake(root ? root.dataset.slug : '');
+      });
+    })();
+  </script>
+</Layout>

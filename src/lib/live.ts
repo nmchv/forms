@@ -44,7 +44,7 @@ export async function rpc<T>(name: string, args: Record<string, unknown> = {}): 
   return data as T;
 }
 
-export const formLink = (id: string) => `${location.origin}/f?id=${id}`;
+export const formLink = (slug: string) => `${location.origin}/f/${slug}`;
 export const resultsLink = (id: string) => `/results?id=${id}`;
 
 export function formatDate(iso: string) {

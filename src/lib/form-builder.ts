@@ -651,9 +651,10 @@ export function initFormBuilder() {
         return;
       }
       const id = await rpc<string>('forms_live_create', { p: data });
+      const slug = await rpc<string>('forms_live_form_slug', { p_form: id });
       draft = emptyDraft();
       persist();
-      showDone(id, data.title);
+      showDone(id, slug, data.title);
     } catch (err: any) {
       persist();
       showAlert(`Не удалось опубликовать. ${err?.message || String(err)} Всё введённое сохранено, можно попробовать ещё раз.`);
@@ -663,13 +664,11 @@ export function initFormBuilder() {
     }
   }
 
-  function showDone(id: string, title: string) {
+  function showDone(id: string, slug: string, title: string) {
     $('fb-done-heading').textContent = isTest ? 'Тест опубликован' : 'Анкета опубликована';
-    $('fb-done-text').textContent = `«${title}»: отправьте эту ссылку тем, кто должен ответить. Для ответа нужен вход в аккаунт nmchv.`;
-    const link = el('input', { type: 'text', readonly: true, class: 'field-input', 'aria-label': 'Ссылка на форму' });
-    link.value = formLink(id);
-    link.addEventListener('focus', () => link.select());
-    $('fb-done-share').replaceChildren(link, copyButton(link.value, 'Скопировать ссылку', 'btn'));
+    $('fb-done-text').textContent = `«${title}»: отправьте эту ссылку тем, кто должен ответить.`;
+    const url = formLink(slug);
+    $('fb-done-share').replaceChildren(el('p', {}, url), copyButton(url, 'Скопировать ссылку', 'btn'));
     $<HTMLAnchorElement>('fb-done-results').href = resultsLink(id);
     app.hidden = true;
     done.hidden = false;

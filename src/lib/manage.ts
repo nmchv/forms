@@ -4,7 +4,7 @@ import { initiateSSO } from './sso';
 import { closingControl, copyButton, formLink, formatDate, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
 
 interface MyForm {
-  id: string; title: string; kind: Kind; created_at: string;
+  id: string; slug: string; title: string; kind: Kind; created_at: string;
   closes_at: string | null; time_limit_minutes: number | null; is_closed: boolean; responses: number;
 }
 interface Response {
@@ -13,7 +13,7 @@ interface Response {
   answers: Record<string, Answer>; marks: Record<string, boolean | null>;
 }
 interface Results {
-  title: string; kind: Kind; closes_at: string | null; time_limit_minutes: number | null; in_progress: number;
+  title: string; slug: string; kind: Kind; closes_at: string | null; time_limit_minutes: number | null; in_progress: number;
   questions: (LiveQuestion & { correct: string[] | null })[];
   responses: Response[];
 }
@@ -54,8 +54,8 @@ export function initMyForms() {
           el('p', { class: 'fb-pv-points' }, facts.join(', ')),
           el('div', { class: 'lv-actions' },
             el('a', { href: resultsLink(f.id), class: 'btn btn-sm' }, `Результаты: ${answersCount(f.responses)}`),
-            copyButton(formLink(f.id)),
-            el('a', { href: `/f?id=${f.id}`, class: 'btn btn-ghost btn-sm' }, 'Открыть')),
+            copyButton(formLink(f.slug)),
+            el('a', { href: `/f/${f.slug}`, class: 'btn btn-ghost btn-sm' }, 'Открыть')),
           closingControl(f.id, f.closes_at, f.is_closed, load));
       }));
     } catch (err) {
@@ -133,7 +133,7 @@ export function initResults() {
     const head = el('header', { class: 'fb-sheet fb-pv-head' },
       el('h2', {}, data.title),
       el('p', { class: 'fb-pv-text' }, facts.join(', ')),
-      el('div', { class: 'lv-actions' }, copyButton(formLink(formId)), refresh),
+      el('div', { class: 'lv-actions' }, copyButton(formLink(data.slug)), refresh),
       closingControl(formId, data.closes_at, isClosed, load));
 
     const list = el('div', { class: 'lv-list' });

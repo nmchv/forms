@@ -31,9 +31,13 @@ interface State {
 
 const points = (n: number) => plural(n, 'балл', 'балла', 'баллов');
 
-export function initTake() {
+export async function initTake(slug?: string) {
   const root = $('lv-root');
-  const formId = new URLSearchParams(location.search).get('id') ?? '';
+  const searchId = new URLSearchParams(location.search).get('id') ?? '';
+  const dataSlug = root.dataset.slug ?? '';
+  const targetSlug = slug ?? dataSlug;
+
+  let formId = '';
   let stopActive = () => {};
   let email = '';
   let anonymous = false;
@@ -54,9 +58,38 @@ export function initTake() {
 
   const retry = (label = 'Попробовать ещё раз') => {
     const button = el('button', { type: 'button', class: 'btn' }, label);
-    button.addEventListener('click', () => load());
+    button.addEventListener('click', () => run());
     return button;
   };
+
+  async function resolveFormId(slug: string): Promise<string> {
+    try {
+      const info = await rpc<{ id: string }>('forms_live_form_by_slug', { p_slug: slug });
+      return info?.id ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function run() {
+    if (targetSlug) {
+      formId = await resolveFormId(targetSlug);
+      if (!formId) {
+        message('Не удалось открыть', 'Форма не найдена.', retry());
+        return;
+      }
+    } else if (searchId) {
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(searchId)) {
+        message('Неверная ссылка', 'Проверьте, что ссылка скопирована полностью.', retry());
+        return;
+      }
+      formId = searchId;
+    } else {
+      message('Неверная ссылка', 'Проверьте, что ссылка скопирована полностью.', retry());
+      return;
+    }
+    await start(formId);
+  }
 
   function fail(err: any) {
     if (err instanceof LiveError && err.code === 'auth_required') {
@@ -95,7 +128,7 @@ export function initTake() {
       alert.hidden = true;
       button.disabled = true;
       button.textContent = 'Загружаем…';
-      load(true);
+      void load(formId, true);
     }
 
     button.addEventListener('click', go);
@@ -118,14 +151,14 @@ export function initTake() {
     return box;
   }
 
-  async function load(start = false) {
+  async function load(formId: string, start = false) {
     try {
       const state = anonymous
         ? await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_start: start })
         : await rpc<State>('forms_live_state', { p_form: formId, p_start: start });
       document.title = `${state.title} | Формы`;
       root.closest<HTMLElement>('.fb')!.dataset.kind = state.kind;
-      if (state.status === 'ready' && state.kind === 'form' && !start) return load(true);
+      if (state.status === 'ready' && state.kind === 'form' && !start) return load(formId, true);
       render(state);
     } catch (err) {
       fail(err);
@@ -156,7 +189,7 @@ export function initTake() {
     const button = el('button', { type: 'button', class: 'btn' }, 'Начать тест');
     button.addEventListener('click', () => {
       button.disabled = true;
-      load(true);
+      void load(formId, true);
     });
     show(header(state), el('section', { class: 'fb-sheet' }, facts, el('div', { class: 'lv-actions' }, button)));
   }
@@ -209,7 +242,7 @@ export function initTake() {
             : await rpc<boolean>('forms_live_save', { p_form: formId, p_answers: snapshot });
           if (ok) saved.textContent = 'Ответы сохранены';
           else if (isTest) void send(true);
-          else void load();
+          else void load(formId);
         } catch {
           dirty = true;
           saved.textContent = 'Нет связи, ответы пока не сохранены';
@@ -343,7 +376,7 @@ export function initTake() {
       if (ms <= -1000) {
         clearInterval(tick);
         if (isTest) void send(true);
-        else { finished = true; void load(); }
+        else { finished = true; void load(formId); }
       }
     }
 
@@ -397,14 +430,10 @@ export function initTake() {
     score.focus({ preventScroll: true });
   }
 
-  async function start() {
-    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(formId)) {
-      message('Неверная ссылка', 'Проверьте, что ссылка скопирована полностью.');
-      return;
-    }
+  async function start(formId: string) {
     const { data: { session } } = await supabase.auth.getSession();
     if (session) {
-      await load();
+      await load(formId);
       return;
     }
     // Нет сессии: проверяем, разрешен ли анонимный доступ к этой форме.
@@ -423,5 +452,5 @@ export function initTake() {
     }
   }
 
-  start().catch(fail);
+  await run().catch(fail);
 }
