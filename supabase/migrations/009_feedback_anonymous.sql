@@ -8,9 +8,10 @@ ALTER TABLE public.forms_live_attempts
 
 ALTER TABLE public.forms_live_attempts
   DROP CONSTRAINT IF EXISTS forms_live_attempts_form_id_user_id_key;
-ALTER TABLE public.forms_live_attempts
-  ADD CONSTRAINT forms_live_attempts_one_per_user
-    UNIQUE (form_id, user_id) WHERE user_id IS NOT NULL;
+-- Одна попытка на пользователя. Обычный (не частичный) уникальный индекс: строки анонимов с user_id NULL
+-- между собой не конфликтуют, а ON CONFLICT (form_id, user_id) в forms_live_state продолжает работать.
+CREATE UNIQUE INDEX IF NOT EXISTS forms_live_attempts_one_per_user
+  ON public.forms_live_attempts (form_id, user_id);
 
 -- Состояние формы для анонима (без входа в аккаунт).
 CREATE OR REPLACE FUNCTION public.forms_live_state_anonymous(p_form uuid, p_start boolean DEFAULT false)

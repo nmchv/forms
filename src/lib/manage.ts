@@ -4,7 +4,7 @@ import { initiateSSO } from './sso';
 import { closingControl, copyButton, formLink, formatDate, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
 
 interface MyForm {
-  id: string; slug: string; title: string; kind: Kind; created_at: string;
+  id: string; slug: string; title: string; kind: Kind; created_at: string; allow_anonymous?: boolean;
   closes_at: string | null; time_limit_minutes: number | null; is_closed: boolean; responses: number;
 }
 interface Response {
@@ -18,7 +18,7 @@ interface Results {
   responses: Response[];
 }
 
-const kindName = (k: Kind) => (k === 'test' ? 'Тест' : 'Анкета');
+const kindName = (k: Kind, feedback = false) => (k === 'test' ? 'Тест' : feedback ? 'Обратная связь' : 'Анкета');
 const answersCount = (n: number) => plural(n, 'ответ', 'ответа', 'ответов');
 
 function showError(root: HTMLElement, err: any, reload: () => void) {
@@ -47,7 +47,7 @@ export function initMyForms() {
         return;
       }
       root.replaceChildren(...forms.map((f) => {
-        const facts = [kindName(f.kind), `создана ${formatDate(f.created_at)}`];
+        const facts = [kindName(f.kind, f.allow_anonymous), `создана ${formatDate(f.created_at)}`];
         if (f.time_limit_minutes) facts.push(`таймер ${f.time_limit_minutes} мин`);
         return el('article', { class: 'fb-sheet lv-card', 'data-kind': f.kind },
           el('h2', {}, f.title),

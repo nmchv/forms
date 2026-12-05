@@ -75,12 +75,16 @@ function icon(path: string) {
 export function initFormBuilder() {
   const kind: Kind = new URLSearchParams(location.search).get('kind') === 'test' ? 'test' : 'form';
   const isTest = kind === 'test';
-  const allowAnonymous = new URLSearchParams(location.search).get('anonymous') === '1';
-  const heading = isTest ? 'Новый тест' : 'Новая анкета';
+  // Три вида: анкета и тест — только для пользователей экосистемы; обратная связь — без регистрации, по почте.
+  const isFeedback = !isTest && new URLSearchParams(location.search).get('anonymous') === '1';
+  const variant = isTest ? 'test' : isFeedback ? 'feedback' : 'form';
+  const kindLabel = isTest ? 'Тест' : isFeedback ? 'Обратная связь' : 'Анкета';
+  const heading = isTest ? 'Новый тест' : isFeedback ? 'Новая форма обратной связи' : 'Новая анкета';
   document.title = `${heading} | Формы`;
   document.querySelector<HTMLElement>('.fb')!.dataset.kind = kind;
   document.querySelectorAll('[data-heading]').forEach((node) => { node.textContent = heading; });
-  $('fb-title').setAttribute('placeholder', isTest ? 'Название теста' : 'Название анкеты');
+  $('fb-title').setAttribute('placeholder', isTest ? 'Название теста' : isFeedback ? 'Название формы' : 'Название анкеты');
+  $('fb-anonymous-row').hidden = !isFeedback;
   $('fb-limit-row').hidden = !isTest;
 
   const gate = $('fb-gate');
@@ -107,7 +111,6 @@ export function initFormBuilder() {
 
   let userId = '';
   let draft = emptyDraft();
-  draft.allowAnonymous = allowAnonymous;
   let saving = false;
   let showErrors = false;
   let persistTimer = 0;
@@ -115,7 +118,7 @@ export function initFormBuilder() {
   let undo: (() => void) | null = null;
 
   /* ---------- Черновик в браузере ---------- */
-  const storageKey = () => `forms-builder-draft:${kind}:${userId}`;
+  const storageKey = () => `forms-builder-draft:${variant}:${userId}`;
   const hasContent = () => !!(draft.title.trim() || draft.description.trim() || draft.questions.length || draft.closes || draft.timed);
 
   function persist() {
@@ -497,13 +500,6 @@ export function initFormBuilder() {
     $('fb-closes-field').hidden = !draft.closes;
     $('fb-minutes-field').hidden = !draft.timed;
     closesInput.min = toLocalInput(new Date());
-    const anonRow = $('fb-anonymous-row');
-    const anonInput = $<HTMLInputElement>('fb-anonymous');
-    if (anonRow) {
-      anonRow.hidden = isTest;
-      anonInput.checked = draft.allowAnonymous;
-      anonInput.addEventListener('change', () => { draft.allowAnonymous = anonInput.checked; changed(); });
-    }
   }
 
   function renderAll() {
@@ -517,7 +513,7 @@ export function initFormBuilder() {
 
   function renderPreview() {
     const head = el('header', { class: 'fb-sheet fb-pv-head' },
-      el('p', { class: 'fb-pv-kind' }, isTest ? 'Тест' : 'Анкета'),
+      el('p', { class: 'fb-pv-kind' }, kindLabel),
       el('h2', {}, draft.title.trim() || 'Без названия'),
     );
     if (draft.description.trim()) head.append(el('p', { class: 'fb-pv-text' }, draft.description.trim()));
@@ -583,7 +579,7 @@ export function initFormBuilder() {
   function payload() {
     return {
       kind,
-      allow_anonymous: isTest ? false : draft.allowAnonymous,
+      allow_anonymous: isFeedback,
       request_id: draft.requestId,
       title: draft.title.trim(),
       description: draft.description.trim(),

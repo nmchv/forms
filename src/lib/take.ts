@@ -41,6 +41,30 @@ export async function initTake(slug?: string) {
   let stopActive = () => {};
   let email = '';
   let anonymous = false;
+  let feedback = false;
+
+  function randomUuid(): string {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+
+  /** Случайный идентификатор анонимного посетителя: у каждого браузера своя попытка. */
+  const memoryTokens: Record<string, string> = {};
+  function anonToken(id: string): string {
+    const key = `forms-anon:${id}`;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) return saved;
+    } catch { /* хранилище недоступно */ }
+    const token = memoryTokens[id] ?? randomUuid();
+    memoryTokens[id] = token;
+    try { localStorage.setItem(key, token); } catch { /* хранилище недоступно */ }
+    return token;
+  }
 
   function show(...nodes: Node[]) {
     stopActive();
@@ -136,7 +160,7 @@ export async function initTake(slug?: string) {
 
     show(
       el('header', { class: 'fb-sheet fb-pv-head' },
-        el('p', { class: 'fb-pv-kind' }, 'Анкета обратной связи'),
+        el('p', { class: 'fb-pv-kind' }, 'Обратная связь'),
         el('h1', {}, 'Представьтесь')),
       el('section', { class: 'fb-sheet' }, hint,
         el('label', { class: 'fb-label' }, el('span', { class: 'visually-hidden' }, 'Ваш адрес электронной почты'), input),
@@ -145,7 +169,7 @@ export async function initTake(slug?: string) {
 
   function header(state: State, level: 'h1' | 'h2' = 'h1') {
     const box = el('header', { class: 'fb-sheet fb-pv-head' },
-      el('p', { class: 'fb-pv-kind' }, state.kind === 'test' ? 'Тест' : 'Анкета'),
+      el('p', { class: 'fb-pv-kind' }, state.kind === 'test' ? 'Тест' : feedback ? 'Обратная связь' : 'Анкета'),
       el(level, {}, state.title));
     if (state.description) box.append(el('p', { class: 'fb-pv-text' }, state.description));
     return box;
@@ -154,7 +178,7 @@ export async function initTake(slug?: string) {
   async function load(formId: string, start = false) {
     try {
       const state = anonymous
-        ? await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_start: start })
+        ? await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_token: anonToken(formId), p_start: start })
         : await rpc<State>('forms_live_state', { p_form: formId, p_start: start });
       document.title = `${state.title} | Формы`;
       root.closest<HTMLElement>('.fb')!.dataset.kind = state.kind;
@@ -168,8 +192,12 @@ export async function initTake(slug?: string) {
   function render(state: State) {
     if (state.status === 'closed') {
       message('Приём ответов закрыт', `«${state.title}» больше не принимает ответы${state.closes_at ? `: срок закончился ${formatDate(state.closes_at)}` : ''}.`);
-    } else if (state.status === 'ready') {
+    } else if (state.status === 'ready' && state.kind === 'test') {
       renderIntro(state);
+    } else if (state.status === 'ready') {
+      const button = el('button', { type: 'button', class: 'btn' }, 'Заполнить форму');
+      button.addEventListener('click', () => { button.disabled = true; void load(formId, true); });
+      show(header(state), el('section', { class: 'fb-sheet' }, el('div', { class: 'lv-actions' }, button)));
     } else if (state.status === 'active') {
       renderActive(state);
     } else if (state.kind === 'test') {
@@ -238,7 +266,7 @@ export async function initTake(slug?: string) {
         if (finished || submitting) return;
         try {
           const ok = anonymous
-            ? await rpc<boolean>('forms_live_save_anonymous', { p_form: formId, p_answers: snapshot })
+            ? await rpc<boolean>('forms_live_save_anonymous', { p_form: formId, p_token: anonToken(formId), p_answers: snapshot })
             : await rpc<boolean>('forms_live_save', { p_form: formId, p_answers: snapshot });
           if (ok) saved.textContent = 'Ответы сохранены';
           else if (isTest) void send(true);
@@ -313,7 +341,7 @@ export async function initTake(slug?: string) {
       try {
         await saving;
         const next = anonymous
-          ? await rpc<State>('forms_live_submit_anonymous', { p_form: formId, p_email: email, p_answers: answers })
+          ? await rpc<State>('forms_live_submit_anonymous', { p_form: formId, p_token: anonToken(formId), p_email: email, p_answers: answers })
           : await rpc<State>('forms_live_submit', { p_form: formId, p_answers: answers });
         finished = true;
         render(next);
@@ -432,23 +460,35 @@ export async function initTake(slug?: string) {
 
   async function start(formId: string) {
     const { data: { session } } = await supabase.auth.getSession();
+    let info: { kind: Kind; allow_anonymous: boolean; title: string } | null = null;
+    try {
+      info = await rpc<{ kind: Kind; allow_anonymous: boolean; title: string }>('forms_live_form_public', { p_form: formId });
+    } catch { /* ниже покажем ошибку, если без неё не обойтись */ }
+    feedback = !!info && info.kind === 'form' && info.allow_anonymous;
     if (session) {
       await load(formId);
       return;
     }
-    // Нет сессии: проверяем, разрешен ли анонимный доступ к этой форме.
+    // Нет сессии: анонимно можно заполнять только формы обратной связи.
     try {
-      const info = await rpc<{ kind: Kind; allow_anonymous: boolean; title: string }>('forms_live_form_public', { p_form: formId });
-      if (!info.allow_anonymous) {
+      if (!info) throw new Error('not_found');
+      if (!feedback) {
         document.title = `${info.title} | Формы`;
         const btn = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
         btn.addEventListener('click', () => initiateSSO());
         return message('Требуется вход', `Форма «${info.title}» доступна только пользователям экосистемы. Войдите в аккаунт nmchv.`, btn);
       }
       anonymous = true;
+      // Этот браузер уже отправил ответ — не просим почту повторно.
+      const state = await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_token: anonToken(formId), p_start: false });
+      if (state.status === 'submitted' || state.status === 'closed') {
+        document.title = `${state.title} | Формы`;
+        return render(state);
+      }
       renderEmail();
-    } catch {
-      message('Не удалось открыть', 'Форма не найдена.', retry());
+    } catch (err) {
+      if (!info) return message('Не удалось открыть', 'Форма не найдена.', retry());
+      fail(err);
     }
   }
 
