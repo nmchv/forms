@@ -31,6 +31,11 @@ import Layout from '../layouts/Base.astro';
         <div class="auth-actions">
           <button type="button" class="btn btn-ghost" id="logout-btn">Выйти</button>
         </div>
+
+        <div class="auth-actions" style="margin-top:24px">
+          <a href="/forms?kind=form" class="btn btn-sm">Создать анкету</a>
+          <a href="/forms?kind=test" class="btn btn-sm">Создать тест</a>
+        </div>
       </div>
 
       <div class="state-block" id="cabinet-state" hidden>
