@@ -16,20 +16,21 @@ import '../styles/live.css';
     </div>
   </div>
 
-  <!-- GitHub Pages отдаёт 404.html для любого不明ого пути. Короткая ссылка /f/<slug>
-       сохраняет свой URL: если путь похож на короткую ссылку, открываем форму прямо здесь. -->
+  <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
+     (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
+     прямо здесь — данные загружаются из Supabase на клиенте, URL в браузере не меняется. -->
   <script is:inline>
     (function () {
-      const match = location.pathname.match(/^\/f\/(GEO|MAP|ATLAS|GRID|TERRA)[A-Z0-9]{3}$/);
+      const match = location.pathname.match(/^\/form\/([^/]+)$/) || location.pathname.match(/^\/f\/([^/]+)$/);
       if (!match) return;
-      const slug = match[0].slice(3);
+      const slug = match[1];
       document.title = 'Анкета | Формы';
       const main = document.getElementById('main');
       if (!main) return;
       main.innerHTML = '<div class="fb lv"><div class="lv-list" id="lv-root" data-slug="' + slug + '"><div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div></div></div>';
       import('../lib/take').then(({ initTake }) => {
         const root = document.getElementById('lv-root');
-      void initTake(root ? root.dataset.slug : '');
+        void initTake(root ? root.dataset.slug : '');
       });
     })();
   </script>
