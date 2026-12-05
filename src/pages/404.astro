@@ -2,6 +2,9 @@
 import Layout from '../layouts/Base.astro';
 import '../styles/builder.css';
 import '../styles/live.css';
+
+const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+const supabaseKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
 ---
 <Layout title="Не найдено | Формы">
   <div class="page page-split">
@@ -19,19 +22,5 @@ import '../styles/live.css';
   <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
      (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
      прямо здесь — данные загружаются из Supabase на клиенте, URL в браузере не меняется. -->
-  <script is:inline>
-    (function () {
-      const match = location.pathname.match(/^\/form\/([^/]+)$/) || location.pathname.match(/^\/f\/([^/]+)$/);
-      if (!match) return;
-      const slug = match[1];
-      document.title = 'Анкета | Формы';
-      const main = document.getElementById('main');
-      if (!main) return;
-      main.innerHTML = '<div class="fb lv"><div class="lv-list" id="lv-root" data-slug="' + slug + '"><div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div></div></div>';
-      import('../lib/take').then(({ initTake }) => {
-        const root = document.getElementById('lv-root');
-        void initTake(root ? root.dataset.slug : '');
-      });
-    })();
-  </script>
+  <script type="module" src="/form-fallback.js" data-url={supabaseUrl} data-key={supabaseKey}></script>
 </Layout>
