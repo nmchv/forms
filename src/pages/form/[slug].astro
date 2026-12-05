@@ -1,0 +1,28 @@
+---
+import Layout from '../../layouts/Form.astro';
+import '../../styles/builder.css';
+import '../../styles/live.css';
+
+interface Params { slug: string }
+const { slug } = Astro.params as Params;
+
+// Страница открывается по короткой ссылке /form/<slug> без авторизации.
+// Только шапка и форма — без подвала, виджетов и прочих блоков сайта.
+export const prerender = true;
+export function getStaticPaths() {
+  return [];
+}
+---
+<Layout title="Анкета | Формы">
+  <div class="fb lv">
+    <div class="lv-list" id="lv-root" data-slug={slug}>
+      <div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div>
+    </div>
+  </div>
+
+  <script>
+    import { initTake } from '../../lib/take';
+    const root = document.getElementById('lv-root');
+    void initTake(root ? root.dataset.slug : '').catch(() => { /* ошибка показана внутри initTake */ });
+  </script>
+</Layout>
