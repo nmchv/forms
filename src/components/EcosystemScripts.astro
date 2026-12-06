@@ -22,4 +22,17 @@ const clientConfig = {
 </script>
 <script is:inline src="/theme.js"></script>
 <script is:inline defer src={`${config.loginOrigin}/scripts/nmchv-sso.js?v=2`} data-storage-key={config.authStorageKey}></script>
-<script is:inline src={`${config.adminOrigin}/maintenance.js`} data-service={config.serviceSlug} data-require-auth="true" data-storage-key={config.authStorageKey}></script>
+<script is:inline define:vars={{ maintenanceSrc: `${config.adminOrigin}/maintenance.js`, service: config.serviceSlug, storageKey: config.authStorageKey }}>
+  // Страницы участника (/form/<ссылка>, /f) открыты без входа: форму обратной связи заполняют все, сначала указав почту.
+  // Тесты и анкеты проверяются на сервере (RPC), а не этим скриптом, поэтому для них ограничение не нужно.
+  // На остальных страницах maintenance.js закрывает интерфейс без входа (data-require-auth).
+  (function () {
+    var isParticipantPage = /^\/(?:form|f)(?:\/|$)/.test(location.pathname);
+    var s = document.createElement('script');
+    s.src = maintenanceSrc;
+    s.setAttribute('data-service', service);
+    s.setAttribute('data-storage-key', storageKey);
+    if (!isParticipantPage) s.setAttribute('data-require-auth', 'true');
+    document.head.appendChild(s);
+  })();
+</script>
