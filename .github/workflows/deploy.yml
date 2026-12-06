@@ -1,52 +1,81 @@
-name: Deploy to GitHub Pages
+name: Check and deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
+  pull_request:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Настройки не хранятся в репозитории: Settings → Secrets and variables → Actions → Variables.
+  PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+  PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
+  PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+  PUBLIC_SSO_LOGIN_URL: ${{ vars.PUBLIC_SSO_LOGIN_URL }}
+  PUBLIC_ADMIN_URL: ${{ vars.PUBLIC_ADMIN_URL }}
+  PUBLIC_AVATAR_URL: ${{ vars.PUBLIC_AVATAR_URL }}
+  PUBLIC_MAIN_URL: ${{ vars.PUBLIC_MAIN_URL }}
+
 jobs:
+  check:
+    name: Typecheck, tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Require Supabase variables
+        run: |
+          missing=0
+          for name in PUBLIC_SUPABASE_URL PUBLIC_SUPABASE_ANON_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::GitHub Actions variable $name is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests (auth, roles, permissions, forms, migrations on PostgreSQL)
+        run: npm test
+
+      - name: CNAME from PUBLIC_SITE_URL
+        run: |
+          site="${PUBLIC_SITE_URL:-https://www.forms.nmchv.ru}"
+          host="${site#https://}"; host="${host%%/*}"
+          echo "$host" > public/CNAME
+
+      - name: Build
+        run: npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
   deploy:
+    name: Deploy
+    # публикуем только из main и только после успешных проверок
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url || steps.deploy3.outputs.page_url }}
-    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Copy CNAME
-        run: cp CNAME public/CNAME
-
-      - name: Build
-        env:
-          PUBLIC_SUPABASE_URL: https://auaespbjskmbmaylnevr.supabase.co
-          PUBLIC_SUPABASE_ANON_KEY: sb_publishable_LW6x33mJYfznN5VMzO0Qlg_bMpazVVC
-          PUBLIC_SSO_LOGIN_URL: https://www.login.nmchv.ru
-        run: npm run build
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: './dist'
-
       - name: Deploy to GitHub Pages
         id: deploy1
         continue-on-error: true

@@ -1,6 +1,7 @@
 // Конструктор анкеты или теста: состояние, отрисовка, черновик в браузере, публикация.
 // Пользовательский текст попадает в DOM только через textContent / value (без innerHTML).
 import { resolveAuth } from './auth';
+import { authorize } from './permissions';
 import { $, el, plural } from './dom';
 import { initiateSSO } from './sso';
 import { copyButton, formLink, formatDate, resultsLink, rpc, toLocalInput, type Kind, type QuestionType } from './live';
@@ -760,13 +761,20 @@ export function initFormBuilder() {
       showGate('Не удалось проверить доступ. Проверьте соединение и обновите страницу.');
       return;
     }
-    if (result.status === 'unauthenticated') return showGate('Войдите в аккаунт, чтобы создать форму.', { href: '/login', label: 'Войти' });
-    if (result.status === 'expired') return showGate('Сессия истекла. Войдите ещё раз.', { href: '/login', label: 'Войти' });
-    if (!result.user) return showGate('Не удалось определить пользователя.');
-    if (result.code !== 'none') return showGate(result.error || 'Ошибка загрузки данных.');
-    if (result.user.role !== 'teacher' && result.user.role !== 'super_admin') {
-      return showGate('Создание форм доступно только учителям и суперадминам.', { href: '/', label: 'На главную' });
+    const access = authorize(result, 'forms.create');
+    if (!access.allowed) {
+      // «нужно войти» и «сессия истекла» ведут ко входу, «повторить» перезапускает проверку, остальное — на главную
+      const link = access.action === 'login' ? { href: '/login', label: 'Войти' }
+        : access.action === 'home' ? { href: '/', label: 'На главную' } : undefined;
+      showGate(access.message, link);
+      if (access.action === 'retry') {
+        const again = el('button', { type: 'button', class: 'btn' }, 'Попробовать ещё раз');
+        again.addEventListener('click', () => { gate.replaceChildren(el('h1', {}, heading), el('p', {}, 'Проверяем доступ…')); void start(); });
+        gate.append(again);
+      }
+      return;
     }
+    if (!result.user) return;
 
     userId = result.user.id;
     restore();

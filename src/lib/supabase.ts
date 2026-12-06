@@ -1,22 +1,21 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { config } from './config';
+import type { UserRole } from './roles';
 
-const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
-
-if (!supabaseUrl || !supabaseAnonKey) {
+if (!config.supabaseUrl || !config.supabaseAnonKey) {
   throw new Error('Отсутствуют PUBLIC_SUPABASE_URL или PUBLIC_SUPABASE_ANON_KEY. См. .env.example');
 }
 
-export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase: SupabaseClient = createClient(config.supabaseUrl, config.supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    storageKey: 'nmchv-forms-auth',
+    storageKey: config.authStorageKey,
     detectSessionInUrl: false,
   },
 });
 
-export type UserRole = 'student' | 'teacher' | 'super_admin';
+export type { UserRole } from './roles';
 
 export interface SessionUser {
   id: string;

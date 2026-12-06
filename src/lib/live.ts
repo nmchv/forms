@@ -1,6 +1,7 @@
 // Общая часть для опубликованных анкет и тестов (функции из supabase/migrations/002_forms_live.sql)
 import { supabase } from './supabase';
 import { el } from './dom';
+import { formPath } from './slug';
 
 export type Kind = 'form' | 'test';
 export type QuestionType = 'short_text' | 'long_text' | 'single_choice' | 'multiple_choice';
@@ -20,31 +21,56 @@ export interface LiveQuestion {
 const ERRORS: Record<string, string> = {
   auth_required: 'Нужно войти в аккаунт.',
   forbidden: 'Создавать формы могут только учителя и суперадмины.',
+  permission_denied: 'Недостаточно прав для этого действия.',
+  service_access_required: 'У вас нет доступа к сервису Forms, либо он временно закрыт. Обратитесь к администратору.',
   not_found: 'Форма не найдена или у вас нет к ней доступа.',
   closed: 'Приём ответов уже закрыт. Ответы не отправлены.',
   not_started: 'Прохождение не начато. Обновите страницу.',
   required_missing: 'Ответьте на все обязательные вопросы.',
   invalid_data: 'Проверьте заполнение формы: сервер не принял данные.',
   closes_in_past: 'Дата закрытия должна быть в будущем.',
+  slug_exhausted: 'Закончились свободные короткие ссылки. Сообщите об этом администратору.',
+  network: 'Нет связи с сервером. Проверьте интернет и повторите попытку.',
 };
 
 export class LiveError extends Error {
   constructor(public code: string, message: string) { super(message); }
 }
 
-export async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.rpc(name, args);
-  if (error) {
-    if (error.code === 'PGRST202') {
-      throw new LiveError('no_migration', 'База ещё не настроена: выполните supabase/migrations/002_forms_live.sql в Supabase.');
-    }
-    const known = ERRORS[error.message];
-    throw new LiveError(known ? error.message : 'unknown', known ?? `Ошибка сервера: ${error.message}`);
+interface RpcErrorLike { message?: string; code?: string }
+
+/** Переводит ошибку Supabase в LiveError с понятным текстом. Ни одна ошибка не остаётся «тихой». */
+export function toLiveError(error: RpcErrorLike): LiveError {
+  const message = String(error?.message ?? '');
+  const code = String(error?.code ?? '');
+  if (code === 'PGRST202') {
+    return new LiveError('no_migration', 'База ещё не настроена: примените миграции из supabase/migrations (см. README).');
   }
-  return data as T;
+  if (code === 'PGRST301' || code === 'PGRST303' || /\bjwt\b/i.test(message)) {
+    return new LiveError('auth_required', ERRORS.auth_required);
+  }
+  if (Object.prototype.hasOwnProperty.call(ERRORS, message)) return new LiveError(message, ERRORS[message]);
+  if (code === '42501' || /permission denied/i.test(message)) {
+    return new LiveError('permission_denied', ERRORS.permission_denied);
+  }
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(message)) {
+    return new LiveError('network', ERRORS.network);
+  }
+  return new LiveError('unknown', `Ошибка сервера: ${message || 'неизвестная ошибка'}`);
 }
 
-export const formLink = (slug: string) => `${location.origin}/form/${slug}`;
+export async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  let result;
+  try {
+    result = await supabase.rpc(name, args);
+  } catch (error) {
+    throw toLiveError({ message: error instanceof Error ? error.message : String(error) });
+  }
+  if (result.error) throw toLiveError(result.error);
+  return result.data as T;
+}
+
+export const formLink = (slug: string) => `${location.origin}${formPath(slug)}`;
 export const resultsLink = (id: string) => `/results?id=${id}`;
 
 export function formatDate(iso: string) {

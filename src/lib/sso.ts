@@ -1,6 +1,5 @@
 import { signOut } from './auth';
-
-const LOGIN_URL = import.meta.env.PUBLIC_SSO_LOGIN_URL || 'https://www.login.nmchv.ru';
+import { config } from './config';
 
 declare global {
   interface Window {
@@ -8,12 +7,33 @@ declare global {
   }
 }
 
-export function initiateSSO() {
-  if (window.NMCHV_SSO) {
-    window.NMCHV_SSO.start();
+const SSO_WAIT_MS = 4000;
+
+/** Ждёт общий скрипт единого входа (login.nmchv.ru/scripts/nmchv-sso.js): он грузится с defer и может опоздать. */
+function waitForSSO(): Promise<Window['NMCHV_SSO']> {
+  if (window.NMCHV_SSO) return Promise.resolve(window.NMCHV_SSO);
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('nmchv-sso-ready', done);
+      clearTimeout(timer);
+      resolve(window.NMCHV_SSO);
+    };
+    const timer = setTimeout(done, SSO_WAIT_MS);
+    window.addEventListener('nmchv-sso-ready', done);
+  });
+}
+
+/**
+ * Начинает единый вход: скрипт сохраняет путь возврата, уводит на login.nmchv.ru и возвращает
+ * пользователя на ту же страницу уже с сессией. Если скрипт недоступен, открываем страницу входа.
+ */
+export async function initiateSSO(): Promise<void> {
+  const sso = await waitForSSO();
+  if (sso) {
+    sso.start();
     return;
   }
-  window.location.assign(LOGIN_URL);
+  window.location.assign(`${config.loginOrigin}/`);
 }
 
 export async function signOutSSO() {

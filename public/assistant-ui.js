@@ -1,7 +1,10 @@
 // nmchv Assistant — клиентская логика интерфейса (самодостаточный JS).
 (function () {
-  var SUPABASE_URL = window.SUPABASE_URL || 'https://auaespbjskmbmaylnevr.supabase.co';
-  var SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'sb_publishable_LW6x33mJYfznN5VMzO0Qlg_bMpazVVC';
+  // Настройки приходят со страницы (src/components/EcosystemScripts.astro), в коде ключей и адресов нет.
+  var CFG = window.NMCHV_FORMS_CONFIG || {};
+  var SUPABASE_URL = CFG.supabaseUrl || '';
+  var SUPABASE_ANON_KEY = CFG.supabaseAnonKey || '';
+  var STORAGE_KEY = CFG.storageKey || 'nmchv-forms-auth';
   var AVATAR_ID = 'assistant-avatar';
   var PANEL_ID = 'assistant-panel';
   var BADGE_ID = 'assistant-badge';
@@ -10,25 +13,40 @@
     console.warn('[nmchv Assistant] Supabase URL или ANON_KEY не заданы. Проверьте PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
   }
 
-  // токен вошедшего пользователя (его хранит и обновляет supabase-js, см. src/lib/supabase.ts)
+  // Токен берём у supabase-js (он обновляет сессию); запасной вариант — сохранённая сессия, если срок не истёк.
   function accessToken() {
+    if (typeof CFG.getAccessToken === 'function') {
+      return Promise.resolve(CFG.getAccessToken()).catch(function () { return null; });
+    }
     try {
-      var session = JSON.parse(localStorage.getItem('nmchv-forms-auth') || 'null');
-      return (session && session.access_token) || null;
+      var session = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      var valid = session && session.access_token && (!session.expires_at || session.expires_at * 1000 > Date.now());
+      return Promise.resolve(valid ? session.access_token : null);
     } catch (e) {
-      return null;
+      return Promise.resolve(null);
     }
   }
 
+  // Ссылки из уведомлений: только внутри сайта или https; иначе javascript:/data: можно было бы подсунуть.
+  function safeLink(link) {
+    try {
+      var url = new URL(String(link), window.location.origin);
+      if (url.origin === window.location.origin || url.protocol === 'https:') return url.href;
+    } catch (e) { /* некорректная ссылка */ }
+    return null;
+  }
+
   function supabaseRpc(functionName, params) {
-    return fetch(SUPABASE_URL + '/rest/v1/rpc/' + functionName, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: 'Bearer ' + (accessToken() || SUPABASE_ANON_KEY),
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(params || {}),
+    return accessToken().then(function (token) {
+      return fetch(SUPABASE_URL + '/rest/v1/rpc/' + functionName, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: 'Bearer ' + (token || SUPABASE_ANON_KEY),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(params || {}),
+      });
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.statusText); });
       return r.json();
@@ -166,10 +184,12 @@
 
   function refreshBadge() {
     if (!badge) return;
-    if (!accessToken()) { setUnread(0); return; }
-    supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
-      var count = (notifications || []).filter(function (n) { return !n.read_at; }).length;
-      setUnread(count);
+    accessToken().then(function (token) {
+      if (!token) { setUnread(0); return null; }
+      return supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
+        var count = (notifications || []).filter(function (n) { return !n.read_at; }).length;
+        setUnread(count);
+      });
     }).catch(function () { setUnread(0); });
   }
 
@@ -195,9 +215,10 @@
         if (unread) html += '<span class="assistant-notification-dot"></span>';
         html += '</div>';
         item.innerHTML = html;
-        if (n.link) {
+        var target = n.link ? safeLink(n.link) : null;
+        if (target) {
           item.style.cursor = 'pointer';
-          item.addEventListener('click', function () { window.location.href = n.link; });
+          item.addEventListener('click', function () { window.location.href = target; });
         }
         list.appendChild(item);
       });

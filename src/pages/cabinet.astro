@@ -47,7 +47,8 @@ import Layout from '../layouts/Base.astro';
   </div>
 
   <script>
-    import { resolveAuth, signOut } from '../lib/auth';
+    import { observeAuth, signOut, type AuthResult } from '../lib/auth';
+    import { roleLabel } from '../lib/roles';
 
     const loading = document.getElementById('cabinet-loading') as HTMLElement;
     const content = document.getElementById('cabinet-content') as HTMLElement;
@@ -59,8 +60,6 @@ import Layout from '../layouts/Base.astro';
     const usernameDisplay = document.getElementById('username-display') as HTMLInputElement;
     const logoutBtn = document.getElementById('logout-btn');
 
-    const roleLabels = { student: 'Ученик', teacher: 'Учитель', super_admin: 'Суперадмин' } as const;
-
     function showState(text: string) {
       loading.hidden = true;
       content.hidden = true;
@@ -68,9 +67,13 @@ import Layout from '../layouts/Base.astro';
       stateText.textContent = text;
     }
 
-    async function load() {
-      const result = await resolveAuth();
+    function render(result: AuthResult) {
       loading.hidden = true;
+
+      if (result.status === 'error') {
+        showState(result.error || 'Не удалось проверить сессию. Проверьте соединение и обновите страницу.');
+        return;
+      }
 
       if (result.status === 'unauthenticated') {
         showState('Вы не вошли в аккаунт.');
@@ -90,7 +93,7 @@ import Layout from '../layouts/Base.astro';
       stateBlock.hidden = true;
       content.hidden = false;
 
-      roleDisplay.value = result.user.role ? roleLabels[result.user.role] : 'Не назначена';
+      roleDisplay.value = roleLabel(result.user.role);
       emailDisplay.value = result.user.email ?? '—';
       usernameDisplay.value = result.user.username ?? '—';
 
@@ -109,11 +112,9 @@ import Layout from '../layouts/Base.astro';
       }
     }
 
-    logoutBtn?.addEventListener('click', async () => {
-      await signOut();
-      load();
-    });
+    // выход и обновление токена приходят через observeAuth: страница сама перерисовывается
+    logoutBtn?.addEventListener('click', () => { void signOut(); });
 
-    load();
+    observeAuth(render);
   </script>
 </Layout>

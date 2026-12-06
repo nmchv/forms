@@ -3,6 +3,7 @@
 import { supabase } from './supabase';
 import { initiateSSO } from './sso';
 import { $, el, plural } from './dom';
+import { isValidSlug, normalizeSlug } from './slug';
 import { formatDate, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
 
 interface ReviewQuestion extends LiveQuestion {
@@ -86,20 +87,31 @@ export async function initTake(slug?: string) {
     return button;
   };
 
+  /** Пустая строка — такой формы нет; сетевые и прочие сбои пробрасываются, чтобы не выдавать их за «не найдено». */
   async function resolveFormId(slug: string): Promise<string> {
     try {
       const info = await rpc<{ id: string }>('forms_live_form_by_slug', { p_slug: slug });
       return info?.id ?? '';
-    } catch {
-      return '';
+    } catch (err) {
+      if (err instanceof LiveError && err.code === 'not_found') return '';
+      throw err;
     }
   }
 
   async function run() {
     if (targetSlug) {
-      formId = await resolveFormId(targetSlug);
+      if (!isValidSlug(targetSlug)) {
+        message('Неверная ссылка', 'Ссылка на форму выглядит так: GEO7K2. Проверьте, что она скопирована полностью.');
+        return;
+      }
+      try {
+        formId = await resolveFormId(normalizeSlug(targetSlug));
+      } catch (err) {
+        fail(err);
+        return;
+      }
       if (!formId) {
-        message('Не удалось открыть', 'Форма не найдена.', retry());
+        message('Форма не найдена', 'Проверьте ссылку: возможно, форма удалена или адрес введён с ошибкой.');
         return;
       }
     } else if (searchId) {
@@ -119,6 +131,9 @@ export async function initTake(slug?: string) {
     if (err instanceof LiveError && err.code === 'auth_required') {
       if (anonymous) return message('Доступ недоступен', 'Попробуйте открыть форму позже.');
       return askLogin();
+    }
+    if (err instanceof LiveError && (err.code === 'service_access_required' || err.code === 'permission_denied')) {
+      return message('Нет доступа', err.message, el('a', { href: '/', class: 'btn' }, 'На главную'));
     }
     message('Не получилось открыть', err?.message || String(err), retry());
   }

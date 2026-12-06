@@ -1,5 +1,5 @@
 ---
-interface Props {}
+import { config } from '../lib/config';
 const ecosystem = [
   { href: 'https://www.teacher.nmchv.ru', label: 'Дневник учителя' },
   { href: 'https://www.geotrainer.nmchv.ru', label: 'Геотренажер' },
@@ -28,7 +28,7 @@ const ecosystem = [
       <nav aria-label="Экосистема nmchv">
         <h2 class="footer-title">Другие сервисы nmchv</h2>
         <ul class="footer-links">
-          <li><a href="https://www.nmchv.ru/" target="_blank" rel="noopener noreferrer">nmchv.ru</a></li>
+          <li><a href={`${config.mainOrigin}/`} target="_blank" rel="noopener noreferrer">nmchv.ru</a></li>
           {ecosystem.map((s) => (
             <li><a href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a></li>
           ))}

@@ -1,4 +1,5 @@
 ---
+import { config } from '../lib/config';
 import ThemeToggle from './ThemeToggle.astro';
 interface Props {}
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
@@ -16,8 +17,8 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
       <nav class="nav" aria-label="Основная навигация">
         <a href="/" data-nav="home" aria-current={current('/')}>Главная</a>
         <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
-        <a href="https://www.nmchv.ru" target="_blank" rel="noopener noreferrer" data-nav="main">Основной сайт</a>
-        <a href="https://www.login.nmchv.ru" target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
+        <a href={config.mainOrigin} target="_blank" rel="noopener noreferrer" data-nav="main">Основной сайт</a>
+        <a href={config.loginOrigin} target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
       </nav>
       <ThemeToggle lang="ru" />
     </div>
@@ -25,65 +26,28 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
 </header>
 
 <script>
-  import { resolveAuth, signOut } from '../lib/auth';
+  import { observeAuth, type AuthResult } from '../lib/auth';
   import { supabase } from '../lib/supabase';
-  import { initiateSSO } from '../lib/sso';
+  import { canCreateForms } from '../lib/roles';
   import { initAvatarWidget } from '../lib/avatar';
+
+  // Помощник получает токен через мост: supabase-js сам обновляет сессию, копию в localStorage не читаем.
+  const bridge = (window.NMCHV_FORMS_CONFIG ??= {} as NonNullable<Window['NMCHV_FORMS_CONFIG']>);
+  bridge.getAccessToken = async () => (await supabase.auth.getSession()).data.session?.access_token ?? null;
 
   initAvatarWidget();
 
-  const controls = document.getElementById('auth-controls');
-  const authBtn = document.getElementById('auth-btn');
-  const logoutBtn = document.getElementById('logout-btn');
-  const userRoleEl = document.getElementById('user-role');
   const createLink = document.querySelector<HTMLElement>('a[data-nav="create"]');
 
-  const roleLabels: Record<string, string> = {
-    super_admin: 'Суперадмин',
-    teacher: 'Учитель',
-    student: 'Ученик',
-  };
-
-  function setCreateVisible(visible: boolean) {
-    if (!createLink) return;
+  // Ссылка «Мои формы» показывается только тем, кому разрешено управлять формами. Ошибка сети её не скрывает:
+  // состояние меняется только по результату проверки, а не по сбою.
+  function render(result: AuthResult) {
+    if (!createLink || result.status === 'error') return;
+    const visible = result.status === 'authenticated' && canCreateForms(result.user?.role ?? null);
     const wasHidden = createLink.hidden;
     createLink.hidden = !visible;
     if (visible && wasHidden) createLink.classList.add('is-shown');
   }
 
-  async function initAuth() {
-    let roleMissing = false;
-    let user = null;
-    try {
-      const result = await resolveAuth();
-      user = result.user;
-      roleMissing = result.code === 'role_missing';
-    } catch {
-      user = null;
-      roleMissing = false;
-    }
-
-    if (user) {
-      if (userRoleEl) userRoleEl.textContent = roleMissing ? 'Роль не назначена' : (roleLabels[user.role] ?? 'Ученик');
-      setCreateVisible(user.role === 'teacher' || user.role === 'super_admin');
-    } else {
-      setCreateVisible(false);
-    }
-    controls?.setAttribute('data-state', user ? 'user' : 'guest');
-  }
-
-  authBtn?.addEventListener('click', () => {
-    initiateSSO();
-  });
-
-  logoutBtn?.addEventListener('click', async () => {
-    await signOut();
-    initAuth();
-  });
-
-  supabase.auth.onAuthStateChange(() => {
-    initAuth();
-  });
-
-  initAuth();
+  observeAuth(render);
 </script>

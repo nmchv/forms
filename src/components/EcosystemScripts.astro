@@ -1,0 +1,25 @@
+---
+// Общие скрипты экосистемы nmchv для всех страниц: единый адрес сайта, единый вход, режим обслуживания.
+// Все адреса берутся из src/lib/config.ts (переменные PUBLIC_*), в разметке их нет.
+import { config } from '../lib/config';
+
+const site = new URL(config.siteOrigin);
+// Канонический хост: «forms.nmchv.ru» и «www.forms.nmchv.ru» ведут на тот, что указан в PUBLIC_SITE_URL.
+const bare = site.hostname.replace(/^www\./, '');
+const clientConfig = {
+  supabaseUrl: config.supabaseUrl,
+  supabaseAnonKey: config.supabaseAnonKey,
+  storageKey: config.authStorageKey,
+};
+---
+<script is:inline define:vars={{ canonicalOrigin: site.origin, aliases: [bare, 'www.' + bare], clientConfig }}>
+  (function () {
+    window.NMCHV_FORMS_CONFIG = clientConfig;
+    if (aliases.indexOf(location.hostname) !== -1 && location.origin !== canonicalOrigin) {
+      location.replace(canonicalOrigin + location.pathname + location.search + location.hash);
+    }
+  })();
+</script>
+<script is:inline src="/theme.js"></script>
+<script is:inline defer src={`${config.loginOrigin}/scripts/nmchv-sso.js?v=2`} data-storage-key={config.authStorageKey}></script>
+<script is:inline src={`${config.adminOrigin}/maintenance.js`} data-service={config.serviceSlug} data-require-auth="true" data-storage-key={config.authStorageKey}></script>

@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import Header from '../components/Header.astro';
+import EcosystemScripts from '../components/EcosystemScripts.astro';
 interface Props { title?: string; description?: string }
 const {
   title = 'Формы | Сервис опросов и тестов',
@@ -17,16 +18,7 @@ const {
     <meta name="theme-color" content="#08090b" />
     <meta name="color-scheme" content="dark light" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <script is:inline>
-      (function () {
-        if (location.hostname === 'forms.nmchv.ru') {
-          location.replace(`https://www.forms.nmchv.ru${location.pathname}${location.search}${location.hash}`);
-        }
-      })();
-    </script>
-    <script is:inline src="/theme.js"></script>
-    <script is:inline defer src="https://www.login.nmchv.ru/scripts/nmchv-sso.js?v=2" data-storage-key="nmchv-forms-auth"></script>
-    <script src="https://www.admin.nmchv.ru/maintenance.js" data-service="forms" data-require-auth="true" data-storage-key="nmchv-forms-auth"></script>
+    <EcosystemScripts />
   </head>
   <body>
     <a class="skip-link" href="#main">Перейти к содержимому</a>

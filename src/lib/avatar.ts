@@ -1,6 +1,7 @@
+import { config } from './config';
 import { supabase } from './supabase';
 
-const AVATAR = 'https://www.avatar.nmchv.ru/';
+const AVATAR = `${config.avatarOrigin}/`;
 let widget: any;
 let queue: Promise<void> = Promise.resolve();
 

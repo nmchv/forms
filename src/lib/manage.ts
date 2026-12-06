@@ -1,6 +1,10 @@
 // Страницы автора: список своих форм и результаты
 import { $, el, plural } from './dom';
 import { initiateSSO } from './sso';
+import { resolveAuth } from './auth';
+import { authorize } from './permissions';
+import { formPath } from './slug';
+import { deniedBlock, loadingBlock } from './ui-state';
 import { closingControl, copyButton, formLink, formatDate, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
 
 interface MyForm {
@@ -35,10 +39,36 @@ function showError(root: HTMLElement, err: any, reload: () => void) {
   root.replaceChildren(box);
 }
 
+/** Проверяет право управлять формами; при отказе показывает понятное состояние и возвращает false. */
+async function ensureManager(root: HTMLElement, retry: () => void): Promise<boolean> {
+  root.replaceChildren(loadingBlock());
+  const access = authorize(await resolveAuth(), 'forms.manage');
+  if (access.allowed) return true;
+  root.replaceChildren(deniedBlock(access, retry));
+  return false;
+}
+
+function deleteButton(run: () => void) {
+  const button = el('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Удалить');
+  button.addEventListener('click', run);
+  return button;
+}
+
 export function initMyForms() {
   const root = $('lv-root');
 
+  async function remove(form: MyForm) {
+    if (!confirm(`Удалить «${form.title}» вместе со всеми ответами? Это действие нельзя отменить.`)) return;
+    try {
+      await rpc('forms_live_delete', { p_form: form.id });
+      await load();
+    } catch (err) {
+      showError(root, err, load);
+    }
+  }
+
   async function load() {
+    if (!(await ensureManager(root, load))) return;
     try {
       const forms = await rpc<MyForm[]>('forms_live_my');
       if (!forms.length) {
@@ -55,7 +85,8 @@ export function initMyForms() {
           el('div', { class: 'lv-actions' },
             el('a', { href: resultsLink(f.id), class: 'btn btn-sm' }, `Результаты: ${answersCount(f.responses)}`),
             copyButton(formLink(f.slug)),
-            el('a', { href: `/f/${f.slug}`, class: 'btn btn-ghost btn-sm' }, 'Открыть')),
+            el('a', { href: formPath(f.slug), class: 'btn btn-ghost btn-sm' }, 'Открыть'),
+            deleteButton(() => remove(f))),
           closingControl(f.id, f.closes_at, f.is_closed, load));
       }));
     } catch (err) {
@@ -157,6 +188,7 @@ export function initResults() {
   }
 
   async function load() {
+    if (!(await ensureManager(root, load))) return;
     try {
       render(await rpc<Results>('forms_live_results', { p_form: formId }));
     } catch (err) {

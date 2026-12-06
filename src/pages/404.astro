@@ -16,18 +16,30 @@ import '../styles/live.css';
     </div>
   </div>
 
-  <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
-     (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
-     прямо здесь тем же кодом, что и обычная страница формы (src/lib/take.ts). URL не меняется. -->
+  <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Короткие ссылки на формы
+     (/form/<slug>, /f/<slug>) не собираются заранее: форма открывается здесь тем же кодом, что и /f?id=…
+     (src/lib/take.ts). Адрес в строке браузера не меняется. -->
   <script>
     import { initTake } from '../lib/take';
+    import { parseFormPath } from '../lib/slug';
+    import { loadingBlock } from '../lib/ui-state';
 
-    const match = location.pathname.match(/^\/(?:form|f)\/([A-Za-z0-9_-]+)\/?$/);
+    const slug = parseFormPath(location.pathname);
     const main = document.getElementById('main');
-    if (match && main) {
+    if (slug !== null && main) {
       document.title = 'Анкета | Формы';
-      main.innerHTML = '<div class="fb lv"><div class="lv-list" id="lv-root"><div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div></div></div>';
-      void initTake(match[1]).catch(() => { /* ошибка показана внутри initTake */ });
+      // участнику нужна только форма: без подвала и помощника
+      document.body.classList.add('is-form-page');
+      document.querySelectorAll('.site-footer, #assistant-avatar, #assistant-panel').forEach((node) => node.remove());
+      const holder = document.createElement('div');
+      holder.className = 'fb lv';
+      const list = document.createElement('div');
+      list.className = 'lv-list';
+      list.id = 'lv-root';
+      list.append(loadingBlock());
+      holder.append(list);
+      main.replaceChildren(holder);
+      void initTake(slug).catch(() => { /* ошибка показана внутри initTake */ });
     }
   </script>
 </Layout>
