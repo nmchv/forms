@@ -1,0 +1,459 @@
+diff --git a/src/lib/cabinet-stats.ts b/src/lib/cabinet-stats.ts
+new file mode 100644
+index 0000000..4c41ce9
+--- /dev/null
++++ b/src/lib/cabinet-stats.ts
+@@ -0,0 +1,57 @@
++// Статистика личного кабинета. Считается из ответа forms_live_my, поэтому новых миграций не нужно.
++import type { Kind } from './live';
++
++export interface CabinetForm {
++  id: string;
++  slug: string;
++  title: string;
++  kind: Kind;
++  created_at: string;
++  allow_anonymous?: boolean;
++  is_closed: boolean;
++  responses: number;
++}
++
++export type Variant = 'form' | 'test' | 'feedback';
++
++export const variantOf = (f: Pick<CabinetForm, 'kind' | 'allow_anonymous'>): Variant =>
++  f.kind === 'test' ? 'test' : f.allow_anonymous ? 'feedback' : 'form';
++
++export interface CabinetStats {
++  total: number;
++  responses: number;
++  open: number;
++  /** среднее число ответов на форму, один знак после запятой */
++  average: number;
++  byVariant: Record<Variant, { forms: number; responses: number }>;
++  /** формы с ответами, самые популярные первыми */
++  popular: CabinetForm[];
++  /** последние созданные */
++  recent: CabinetForm[];
++}
++
++export function cabinetStats(forms: CabinetForm[], limit = 5): CabinetStats {
++  const byVariant: CabinetStats['byVariant'] = {
++    form: { forms: 0, responses: 0 },
++    test: { forms: 0, responses: 0 },
++    feedback: { forms: 0, responses: 0 },
++  };
++  let responses = 0;
++  let open = 0;
++  for (const f of forms) {
++    const group = byVariant[variantOf(f)];
++    group.forms += 1;
++    group.responses += f.responses;
++    responses += f.responses;
++    if (!f.is_closed) open += 1;
++  }
++  return {
++    total: forms.length,
++    responses,
++    open,
++    average: forms.length ? Math.round((responses / forms.length) * 10) / 10 : 0,
++    byVariant,
++    popular: forms.filter((f) => f.responses > 0).sort((a, b) => b.responses - a.responses).slice(0, limit),
++    recent: [...forms].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, limit),
++  };
++}
+diff --git a/src/lib/cabinet.ts b/src/lib/cabinet.ts
+new file mode 100644
+index 0000000..acc189c
+--- /dev/null
++++ b/src/lib/cabinet.ts
+@@ -0,0 +1,141 @@
++// Личный кабинет: профиль, быстрые действия и статистика по своим формам.
++// Пользовательский текст попадает в DOM только через textContent.
++import { observeAuth, resolveAuth, signOut, type AuthResult } from './auth';
++import { authorize } from './permissions';
++import { canCreateForms, roleLabel } from './roles';
++import { $, el, plural } from './dom';
++import { formPath } from './slug';
++import { deniedBlock, loadingBlock, stateBlock, actionButton } from './ui-state';
++import { copyButton, formLink, formatDate, resultsLink, rpc } from './live';
++import { cabinetStats, variantOf, type CabinetForm, type CabinetStats, type Variant } from './cabinet-stats';
++
++const VARIANTS: [Variant, string, string][] = [
++  ['form', 'Анкета', 'Анкеты'],
++  ['test', 'Тест', 'Тесты'],
++  ['feedback', 'Обратная связь', 'Обратная связь'],
++];
++const variantName = (v: Variant) => VARIANTS.find(([key]) => key === v)![1];
++
++const formsCount = (n: number) => plural(n, 'форма', 'формы', 'форм');
++const answersCount = (n: number) => plural(n, 'ответ', 'ответа', 'ответов');
++
++function tile(label: string, value: number) {
++  return el('div', { class: 'cb-tile' },
++    el('span', { class: 'cb-tile-value' }, value.toLocaleString('ru-RU')),
++    el('span', { class: 'cb-tile-label' }, label));
++}
++
++function bar(label: string, note: string, value: number, max: number, href?: string) {
++  const fill = el('span', { class: 'cb-bar-fill' });
++  fill.style.width = `${max ? (value / max) * 100 : 0}%`;
++  return el('li', {},
++    el('div', { class: 'cb-bar-head' },
++      href ? el('a', { href }, label) : el('span', {}, label),
++      el('span', { class: 'cb-muted' }, note)),
++    el('div', { class: 'cb-bar-track', 'aria-hidden': 'true' }, fill));
++}
++
++function panel(title: string, ...children: Node[]) {
++  return el('section', { class: 'cb-panel' }, el('h2', {}, title), ...children);
++}
++
++function recentRow(f: CabinetForm) {
++  return el('li', { class: 'cb-row' },
++    el('div', { class: 'cb-row-main' },
++      el('h3', {}, f.title),
++      el('p', { class: 'cb-muted' }, `${variantName(variantOf(f))}, создана ${formatDate(f.created_at)}`),
++      el('span', { class: `cb-status${f.is_closed ? ' is-closed' : ''}` }, f.is_closed ? 'Приём закрыт' : 'Принимает ответы')),
++    el('div', { class: 'cb-row-actions' },
++      el('a', { href: resultsLink(f.id), class: 'btn btn-sm' }, `Результаты: ${f.responses}`),
++      copyButton(formLink(f.slug)),
++      el('a', { href: formPath(f.slug), class: 'btn btn-ghost btn-sm' }, 'Открыть')));
++}
++
++function statsView(stats: CabinetStats): Node[] {
++  const tiles = el('div', { class: 'cb-tiles' },
++    tile('Всего форм', stats.total),
++    tile('Всего ответов', stats.responses),
++    tile('Принимают ответы', stats.open),
++    tile('Ответов на форму в среднем', stats.average));
++
++  if (!stats.total) {
++    return [tiles, stateBlock({ title: 'Форм пока нет', text: 'Создайте первую кнопками выше: здесь появятся ответы и статистика.' })];
++  }
++
++  const maxForms = Math.max(...VARIANTS.map(([key]) => stats.byVariant[key].forms));
++  const types = panel('По видам', el('ul', { class: 'cb-bars' }, ...VARIANTS.map(([key, , label]) => {
++    const group = stats.byVariant[key];
++    return bar(label, `${formsCount(group.forms)}, ${answersCount(group.responses)}`, group.forms, maxForms);
++  })));
++
++  const maxResponses = stats.popular[0]?.responses ?? 0;
++  const popular = panel('Больше всего ответов', stats.popular.length
++    ? el('ul', { class: 'cb-bars' }, ...stats.popular.map((f) => bar(f.title, answersCount(f.responses), f.responses, maxResponses, resultsLink(f.id))))
++    : el('p', { class: 'cb-muted' }, 'Ответов пока нет. Отправьте ссылку участникам.'));
++
++  const recent = panel('Последние формы',
++    el('ul', { class: 'cb-rows' }, ...stats.recent.map(recentRow)),
++    el('a', { href: '/my', class: 'btn btn-ghost btn-sm cb-all' }, 'Все мои формы'));
++
++  return [tiles, el('div', { class: 'cb-columns' }, types, popular), recent];
++}
++
++export function initCabinet() {
++  const root = $('cb-root');
++  const profile = $('cb-profile');
++  const create = $('cb-create');
++  const body = $('cb-body');
++  let run = 0;
++
++  $('cb-logout').addEventListener('click', () => { void signOut(); });
++
++  const retry = () => {
++    void resolveAuth({ force: true }).then(render);
++  };
++
++  async function render(auth: AuthResult) {
++    // состояние входа могло смениться, пока грузилась статистика: устаревший ответ не показываем
++    const current = ++run;
++
++    const signedIn = authorize(auth, 'forms.take');
++    if (!signedIn.allowed || !auth.user) {
++      profile.hidden = true;
++      create.hidden = true;
++      body.replaceChildren();
++      root.replaceChildren(signedIn.allowed ? loadingBlock() : deniedBlock(signedIn, retry));
++      return;
++    }
++
++    const user = auth.user;
++    root.replaceChildren();
++    profile.hidden = false;
++    $('cb-name').textContent = user.display_name;
++    $('cb-role').textContent = roleLabel(user.role);
++    $('cb-meta').textContent = [user.username && `@${user.username}`, user.email].filter(Boolean).join(' · ');
++    create.hidden = !canCreateForms(user.role);
++
++    const manage = authorize(auth, 'forms.manage');
++    if (!manage.allowed) {
++      body.replaceChildren(manage.reason === 'forbidden_role'
++        ? stateBlock({ title: 'Как пройти форму', text: 'Откройте короткую ссылку от учителя, например GEO7K2. Создавать формы и смотреть статистику могут учителя.' })
++        : deniedBlock(manage, retry));
++      return;
++    }
++
++    body.replaceChildren(loadingBlock('Считаем статистику…'));
++    try {
++      const forms = await rpc<CabinetForm[]>('forms_live_my');
++      if (current === run) body.replaceChildren(...statsView(cabinetStats(forms)));
++    } catch (error) {
++      if (current !== run) return;
++      body.replaceChildren(stateBlock({
++        title: 'Статистика не загрузилась',
++        text: error instanceof Error ? error.message : String(error),
++        tone: 'error',
++        actions: [actionButton('Попробовать ещё раз', retry)],
++      }));
++    }
++  }
++
++  observeAuth((auth) => { void render(auth); });
++}
+diff --git a/src/pages/cabinet.astro b/src/pages/cabinet.astro
+index f3cf0b6..12b3137 100644
+--- a/src/pages/cabinet.astro
++++ b/src/pages/cabinet.astro
+@@ -1,120 +1,46 @@
+ ---
+ import Layout from '../layouts/Base.astro';
++import '../styles/builder.css';
++import '../styles/live.css';
++import '../styles/cabinet.css';
++
++const actions = [
++  { href: '/forms?kind=form', title: 'Новая анкета', desc: 'Вопросы без оценки' },
++  { href: '/forms?kind=test', title: 'Новый тест', desc: 'Баллы считаются сами' },
++  { href: '/forms?kind=form&anonymous=1', title: 'Новая обратная связь', desc: 'Отзывы без регистрации' },
++];
+ ---
+ <Layout title="Личный кабинет | Формы">
+-  <div class="page page-split">
+-    <div class="page-head">
+-      <h1>Личный кабинет</h1>
+-      <p>Ваш профиль, роли и формы.</p>
+-    </div>
+-
+-    <div class="auth-card">
+-      <div class="loading-row" id="cabinet-loading">
+-        <span class="spinner" aria-hidden="true"></span>
+-        <h2 id="cabinet-title">Проверка сессии…</h2>
+-      </div>
++  <div class="cb container">
++    <h1>Личный кабинет</h1>
+ 
+-      <div class="auth-form state-block" id="cabinet-content" hidden>
+-        <div class="auth-field">
+-          <label for="role-display">Роль</label>
+-          <input type="text" id="role-display" readonly class="field-input" />
+-        </div>
+-        <div class="auth-field">
+-          <label for="email-display">Email</label>
+-          <input type="text" id="email-display" readonly class="field-input" />
+-        </div>
+-        <div class="auth-field">
+-          <label for="username-display">Имя пользователя</label>
+-          <input type="text" id="username-display" readonly class="field-input" />
+-        </div>
+-        <div id="cabinet-notice" class="form-status"></div>
+-        <div class="auth-actions">
+-          <button type="button" class="btn btn-ghost" id="logout-btn">Выйти</button>
+-        </div>
+-
+-        <div class="auth-actions" style="margin-top:24px">
+-          <a href="/forms?kind=form" class="btn btn-sm">Создать анкету</a>
+-          <a href="/forms?kind=test" class="btn btn-sm">Создать тест</a>
+-          <a href="/forms?kind=form&amp;anonymous=1" class="btn btn-sm">Создать форму обратной связи</a>
+-        </div>
+-      </div>
++    <div id="cb-root">
++      <div class="loading-row" role="status"><span class="spinner" aria-hidden="true"></span><p>Проверяем сессию…</p></div>
++    </div>
+ 
+-      <div class="state-block" id="cabinet-state" hidden>
+-        <p id="cabinet-state-text"></p>
+-        <a href="/login" class="btn">Войти</a>
++    <section class="cb-profile" id="cb-profile" aria-label="Профиль" hidden>
++      <div class="cb-profile-main">
++        <p class="cb-name" id="cb-name"></p>
++        <p class="cb-muted" id="cb-meta"></p>
+       </div>
+-    </div>
++      <span class="user-role" id="cb-role"></span>
++      <button type="button" class="btn btn-ghost btn-sm" id="cb-logout">Выйти</button>
++    </section>
++
++    <nav class="cb-create" id="cb-create" aria-label="Создать форму" hidden>
++      {actions.map((a) => (
++        <a href={a.href} class="cb-action">
++          <span class="cb-plus" aria-hidden="true">+</span>
++          <span><b>{a.title}</b><small>{a.desc}</small></span>
++        </a>
++      ))}
++    </nav>
++
++    <div class="cb-body" id="cb-body" aria-live="polite"></div>
+   </div>
+ 
+   <script>
+-    import { observeAuth, signOut, type AuthResult } from '../lib/auth';
+-    import { roleLabel } from '../lib/roles';
+-
+-    const loading = document.getElementById('cabinet-loading') as HTMLElement;
+-    const content = document.getElementById('cabinet-content') as HTMLElement;
+-    const stateBlock = document.getElementById('cabinet-state') as HTMLElement;
+-    const stateText = document.getElementById('cabinet-state-text') as HTMLElement;
+-    const notice = document.getElementById('cabinet-notice') as HTMLElement;
+-    const roleDisplay = document.getElementById('role-display') as HTMLInputElement;
+-    const emailDisplay = document.getElementById('email-display') as HTMLInputElement;
+-    const usernameDisplay = document.getElementById('username-display') as HTMLInputElement;
+-    const logoutBtn = document.getElementById('logout-btn');
+-
+-    function showState(text: string) {
+-      loading.hidden = true;
+-      content.hidden = true;
+-      stateBlock.hidden = false;
+-      stateText.textContent = text;
+-    }
+-
+-    function render(result: AuthResult) {
+-      loading.hidden = true;
+-
+-      if (result.status === 'error') {
+-        showState(result.error || 'Не удалось проверить сессию. Проверьте соединение и обновите страницу.');
+-        return;
+-      }
+-
+-      if (result.status === 'unauthenticated') {
+-        showState('Вы не вошли в аккаунт.');
+-        return;
+-      }
+-
+-      if (result.status === 'expired') {
+-        showState('Сессия истекла. Войдите ещё раз.');
+-        return;
+-      }
+-
+-      if (!result.user) {
+-        showState('Не удалось определить пользователя.');
+-        return;
+-      }
+-
+-      stateBlock.hidden = true;
+-      content.hidden = false;
+-
+-      roleDisplay.value = roleLabel(result.user.role);
+-      emailDisplay.value = result.user.email ?? '—';
+-      usernameDisplay.value = result.user.username ?? '—';
+-
+-      notice.hidden = true;
+-      notice.textContent = '';
+-      notice.dataset.type = '';
+-
+-      if (result.code === 'role_missing') {
+-        notice.hidden = false;
+-        notice.dataset.type = 'error';
+-        notice.textContent = result.error || 'Роль не назначена.';
+-      } else if (result.code === 'profile_error' || result.code === 'role_error') {
+-        notice.hidden = false;
+-        notice.dataset.type = 'error';
+-        notice.textContent = result.error || 'Ошибка загрузки данных.';
+-      }
+-    }
+-
+-    // выход и обновление токена приходят через observeAuth: страница сама перерисовывается
+-    logoutBtn?.addEventListener('click', () => { void signOut(); });
+-
+-    observeAuth(render);
++    import { initCabinet } from '../lib/cabinet';
++    initCabinet();
+   </script>
+ </Layout>
+diff --git a/src/styles/cabinet.css b/src/styles/cabinet.css
+new file mode 100644
+index 0000000..9d6c716
+--- /dev/null
++++ b/src/styles/cabinet.css
+@@ -0,0 +1,50 @@
++/* Личный кабинет, префикс cb- */
++.cb { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; padding-block: 32px clamp(64px, 10vh, 120px); overflow-wrap: anywhere; }
++.cb h1 { font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; animation: fade-up 0.55s var(--ease) backwards; }
++#cb-root:empty, .cb-body:empty { display: none; }
++.cb-muted { color: var(--color-text-secondary); font-size: var(--fs-small); }
++
++.cb-profile, .cb-panel, .cb-tile, .cb-action {
++  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sheet);
++}
++.cb-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 22px 24px; background: linear-gradient(120deg, var(--accent-surface), var(--color-surface) 65%); }
++.cb-profile-main { flex: 1 1 220px; min-width: 0; }
++.cb-name { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
++
++.cb-create { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
++.cb-action { display: flex; align-items: center; gap: 16px; padding: 18px 20px; transition: border-color 0.3s var(--ease), transform 0.3s var(--ease); }
++.cb-action:hover { border-color: var(--color-accent); transform: translateY(-3px); }
++.cb-action b { display: block; font-weight: 600; line-height: 1.35; }
++.cb-action small { display: block; color: var(--color-text-secondary); font-size: 0.8rem; }
++.cb-plus { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--color-accent); color: var(--on-accent); font-size: 1.5rem; line-height: 1; }
++
++.cb-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
++.cb-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
++.cb-tile { display: flex; flex-direction: column; gap: 4px; padding: 20px; }
++.cb-tile-value { font-size: clamp(1.8rem, 1.4rem + 1.6vw, 2.6rem); font-weight: 600; line-height: 1.15; color: var(--color-accent); }
++.cb-tile-label { color: var(--color-text-secondary); font-size: var(--fs-small); line-height: 1.4; }
++
++.cb-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
++.cb-panel { padding: 22px 24px; }
++.cb-panel h2 { margin-bottom: 16px; font-size: 1.1rem; font-weight: 600; }
++.cb-bars { display: grid; gap: 14px; }
++.cb-bar-head { display: flex; justify-content: space-between; gap: 16px; font-size: var(--fs-small); }
++.cb-bar-head span:last-child { flex: none; }
++.cb-bar-head a:hover { color: var(--color-accent-hover); }
++.cb-bar-track { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--color-surface-elevated); overflow: hidden; }
++.cb-bar-fill { display: block; height: 100%; border-radius: 4px; background: var(--color-accent); }
++
++.cb-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-block: 16px; border-top: 1px solid var(--color-border); }
++.cb-row-main { flex: 1 1 260px; min-width: 0; }
++.cb-row h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
++.cb-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
++.cb-status { display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--color-success); }
++.cb-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
++.cb-status.is-closed { color: var(--color-text-secondary); }
++.cb-all { margin-top: 8px; }
++
++@media (max-width: 820px) {
++  .cb-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .cb-columns { grid-template-columns: minmax(0, 1fr); }
++}
++@media (prefers-reduced-motion: reduce) { .cb-action:hover { transform: none; } }
+diff --git a/tests/unit/cabinet-stats.test.ts b/tests/unit/cabinet-stats.test.ts
+new file mode 100644
+index 0000000..ab0c0ad
+--- /dev/null
++++ b/tests/unit/cabinet-stats.test.ts
+@@ -0,0 +1,28 @@
++import { describe, expect, it } from 'vitest';
++import { cabinetStats, type CabinetForm } from '../../src/lib/cabinet-stats';
++
++const form = (id: string, extra: Partial<CabinetForm> = {}): CabinetForm => ({
++  id, slug: id, title: id, kind: 'form', created_at: '2026-12-01T10:00:00Z', is_closed: false, responses: 0, ...extra,
++});
++
++describe('статистика личного кабинета', () => {
++  it('без форм даёт нули', () => {
++    expect(cabinetStats([])).toMatchObject({ total: 0, responses: 0, open: 0, average: 0, popular: [], recent: [] });
++  });
++
++  it('считает ответы, виды и порядок', () => {
++    const stats = cabinetStats([
++      form('a', { responses: 2 }),
++      form('b', { kind: 'test', responses: 5, is_closed: true, created_at: '2026-12-03T10:00:00Z' }),
++      form('c', { allow_anonymous: true, created_at: '2026-12-02T10:00:00Z' }),
++    ]);
++    expect(stats).toMatchObject({ total: 3, responses: 7, open: 2, average: 2.3 });
++    expect(stats.byVariant).toEqual({
++      form: { forms: 1, responses: 2 },
++      test: { forms: 1, responses: 5 },
++      feedback: { forms: 1, responses: 0 },
++    });
++    expect(stats.popular.map((f) => f.id)).toEqual(['b', 'a']);
++    expect(stats.recent.map((f) => f.id)).toEqual(['b', 'c', 'a']);
++  });
++});

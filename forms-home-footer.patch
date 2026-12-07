@@ -1,0 +1,323 @@
+diff --git a/src/components/Footer.astro b/src/components/Footer.astro
+index f3d1e70..9fc6f00 100644
+--- a/src/components/Footer.astro
++++ b/src/components/Footer.astro
+@@ -43,12 +43,22 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
+   /* Стили внутри компонента, чтобы подвал переносился одним файлом.
+      Запасные значения нужны сайтам, где нет токенов дизайн-системы nmchv. */
+   .site-footer {
++    position: relative;
+     border-top: 1px solid var(--color-border, #292e38);
++    background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent, #5b8def) 9%, transparent), transparent 70%);
+     /* снизу запас, чтобы кнопка помощника не закрывала строку о правах */
+     padding-block: 48px 96px;
+     color: var(--color-text-secondary, #969eab);
+     font-size: var(--fs-small, 0.875rem);
+   }
++  /* акцентная линия по верхнему краю */
++  .site-footer::before {
++    content: '';
++    position: absolute;
++    inset: -1px 0 auto;
++    height: 2px;
++    background: linear-gradient(90deg, transparent, var(--color-accent, #5b8def), var(--color-accent-hover, #a5c4ff), transparent);
++  }
+   h2, p, ul { margin: 0; padding: 0; }
+   ul { list-style: none; }
+   .footer-grid {
+@@ -63,10 +73,10 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
+     font-weight: 600;
+     letter-spacing: 0.14em;
+     text-transform: uppercase;
+-    color: var(--color-text-primary, #f2f4f7);
++    color: var(--color-accent, #5b8def);
+   }
+   a { color: inherit; text-decoration: none; transition: color 0.25s ease; }
+-  a:hover { color: var(--color-text-primary, #f2f4f7); }
++  a:hover { color: var(--color-accent-hover, #a5c4ff); }
+   li a { display: inline-flex; align-items: center; min-height: 36px; }
+   .footer-bottom {
+     display: flex;
+@@ -76,7 +86,7 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
+     padding-top: 24px;
+     border-top: 1px solid var(--color-border, #292e38);
+   }
+-  .footer-bottom a { color: var(--color-text-primary, #f2f4f7); }
++  .footer-bottom a { color: var(--color-accent-hover, #a5c4ff); font-weight: 600; }
+   @media (max-width: 700px) {
+     .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+     li a { min-height: 44px; }
+diff --git a/src/components/FormsList.astro b/src/components/FormsList.astro
+index d86f2d9..b9ec1a9 100644
+--- a/src/components/FormsList.astro
++++ b/src/components/FormsList.astro
+@@ -21,7 +21,7 @@ const forms = [
+   {
+     title: 'Опрос обратной связи',
+     desc: 'Сбор отзывов без регистрации — только электронная почта.',
+-    tags: [],
++    tags: ['Без регистрации', 'Срок приёма ответов'],
+     href: '/forms?kind=form&anonymous=1',
+     action: 'Создать опрос',
+     glyph: '<path pathLength="1" d="M7 10h34v24H22l-9 7v-7H7z"/><path pathLength="1" d="M16 19h16M16 26h10"/>',
+@@ -31,23 +31,19 @@ const forms = [
+ <section id="forms" class="section" aria-labelledby="forms-title">
+   <div class="container">
+     <div class="section-head" data-reveal>
+-      <span class="section-index">01</span>
+       <h2 id="forms-title">Что вы хотите создать?</h2>
+       <p>Выберите подходящий вариант — форму можно создать в одно нажатие.</p>
+     </div>
+     <div class="picker" id="picker" data-reveal>
+       {forms.map((f, i) => (
+         <a class={`pick${i === 0 ? ' is-active' : ''}`} href={f.href}>
+-          <span class="pick-index" aria-hidden="true">0{i + 1}</span>
+           <span class="pick-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></span>
+           <span class="pick-body">
+             <span class="pick-title">{f.title}</span>
+             <span class="pick-more">
+               <span class="pick-more-inner">
+                 <span class="pick-desc">{f.desc}</span>
+-                {f.tags.length > 0 && (
+-                  <span class="pick-tags">{f.tags.map((t) => <span class="pick-tag">{t}</span>)}</span>
+-                )}
++                <span class="pick-tags">{f.tags.map((t) => <span class="pick-tag">{t}</span>)}</span>
+               </span>
+             </span>
+           </span>
+diff --git a/src/components/Header.astro b/src/components/Header.astro
+index d7d6254..dcf97cd 100644
+--- a/src/components/Header.astro
++++ b/src/components/Header.astro
+@@ -1,5 +1,4 @@
+ ---
+-import { config } from '../lib/config';
+ import ThemeToggle from './ThemeToggle.astro';
+ interface Props {}
+ const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
+@@ -16,7 +15,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' :
+     <div class="header-actions">
+       <nav class="nav" aria-label="Основная навигация">
+         <a href="/" data-nav="home" aria-current={current('/')}>Главная</a>
+-        <a href={config.loginOrigin} target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
++        <a href="/cabinet" data-nav="cabinet" aria-current={current('/cabinet')}>Личный кабинет</a>
+         <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
+       </nav>
+       <ThemeToggle lang="ru" />
+diff --git a/src/components/Hero.astro b/src/components/Hero.astro
+index 7257865..c73d3ad 100644
+--- a/src/components/Hero.astro
++++ b/src/components/Hero.astro
+@@ -4,20 +4,39 @@
+ <section class="home-top" id="home-top" data-greet="loading" aria-labelledby="hero-title">
+   <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
+   <div class="container home-top-inner">
+-    <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
+-    <h1 id="hero-title" data-reveal style="--d:80ms">
+-      <span class="hero-greet hero-swap" id="hero-greet">Анкеты и тесты</span>
+-      <span class="hero-sub hero-swap" id="hero-sub">для ваших уроков</span>
+-    </h1>
+-    <p class="lead hero-swap" id="hero-lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
+-    <div data-reveal style="--d:280ms">
+-      <div id="auth-controls" class="auth-controls" data-state="loading">
+-        <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
+-        <a href="#forms" class="btn btn-ghost home-pick">Выбрать тип формы</a>
+-        <span id="user-role" class="user-role when-user"></span>
+-        <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
+-        <a href="/forms?kind=form&anonymous=1" id="hero-create" class="btn when-user">Создать форму обратной связи</a>
+-        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
++    <div class="home-copy">
++      <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
++      <h1 id="hero-title" data-reveal style="--d:80ms">
++        <span class="hero-greet hero-swap" id="hero-greet">Анкеты и тесты</span>
++        <span class="hero-sub hero-swap" id="hero-sub">для ваших уроков</span>
++      </h1>
++      <p class="lead hero-swap" id="hero-lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
++      <div data-reveal style="--d:280ms">
++        <div id="auth-controls" class="auth-controls" data-state="loading">
++          <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
++          <a href="#forms" id="hero-create" class="btn home-pick">Создать форму</a>
++          <span id="user-role" class="user-role when-user"></span>
++          <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
++          <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
++        </div>
++      </div>
++    </div>
++
++    <!-- декоративный пример формы: уравновешивает текст на широком экране -->
++    <div class="hero-visual" aria-hidden="true" data-reveal style="--d:240ms">
++      <div class="hero-card">
++        <p class="hero-card-kind">Тест по географии</p>
++        <p class="hero-card-question">Какая река самая длинная в России?</p>
++        <ul>
++          <li>Волга</li>
++          <li class="is-chosen">Обь (с Иртышом)</li>
++          <li>Енисей</li>
++        </ul>
++      </div>
++      <div class="hero-chip hero-chip-top"><b>GEO7K2</b><span>короткая ссылка</span></div>
++      <div class="hero-chip hero-chip-bottom">
++        <span class="hero-bars"><i></i><i></i><i></i><i></i></span>
++        <span>ответы собираются сами</span>
+       </div>
+     </div>
+   </div>
+@@ -69,6 +88,7 @@
+     controls.dataset.state = state;
+ 
+     if (state === 'guest' || !result?.user) {
++      createLink.hidden = false;
+       greet.textContent = GUEST.greet;
+       sub.textContent = GUEST.sub;
+       lead.textContent = GUEST.lead;
+diff --git a/src/components/Steps.astro b/src/components/Steps.astro
+index e074e43..6a6ea1c 100644
+--- a/src/components/Steps.astro
++++ b/src/components/Steps.astro
+@@ -1,7 +1,6 @@
+ <section class="section" aria-labelledby="steps-title">
+   <div class="container">
+     <div class="section-head" data-reveal>
+-      <span class="section-index">02</span>
+       <h2 id="steps-title">Как это работает</h2>
+     </div>
+     <ol class="steps">
+diff --git a/src/styles/global.css b/src/styles/global.css
+index 6c48fb4..dc334bc 100644
+--- a/src/styles/global.css
++++ b/src/styles/global.css
+@@ -180,8 +180,8 @@ a { color: inherit; text-decoration: none; }
+   transition: transform 0.3s var(--ease);
+ }
+ .nav a:hover { color: var(--color-text-primary); }
+-.nav a[aria-current='true'] { color: var(--color-text-primary); }
+-.nav a:hover::after, .nav a[aria-current='true']::after { transform: scaleX(1); }
++.nav a[aria-current='page'] { color: var(--color-text-primary); }
++.nav a:hover::after, .nav a[aria-current='page']::after { transform: scaleX(1); }
+ .nav a.is-shown { animation: fade-in 0.45s var(--ease) both; }
+ 
+ /* Кнопка смены темы */
+@@ -265,7 +265,47 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ }
+ .hero-canvas.is-ready { opacity: 1; }
+ .home-top-inner { position: relative; z-index: 1; }
+-.home-top-inner > * { max-width: 46rem; }
++.home-top-inner { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: clamp(32px, 5vw, 72px); }
++.home-copy { min-width: 0; max-width: 46rem; }
++
++/* Пример формы справа от приветствия; на узких экранах скрыт */
++.hero-visual { display: none; }
++.hero-card {
++  padding: 28px;
++  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
++  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
++  border-radius: 20px; box-shadow: var(--shadow-photo);
++}
++.hero-card-kind { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-accent); }
++.hero-card-question { margin-top: 12px; font-size: 1.25rem; font-weight: 600; line-height: 1.35; letter-spacing: -0.015em; }
++.hero-card ul { display: grid; gap: 10px; margin-top: 20px; }
++.hero-card li {
++  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
++  border: 1px solid var(--color-border); border-radius: 10px;
++  font-size: var(--fs-small); color: var(--color-text-secondary);
++}
++.hero-card li::before { content: ''; flex: none; width: 16px; height: 16px; border: 1.5px solid var(--color-border); border-radius: 50%; }
++.hero-card li.is-chosen { border-color: var(--color-accent); background: var(--accent-surface); color: var(--color-text-primary); }
++.hero-card li.is-chosen::before { border: 5px solid var(--color-accent); }
++.hero-chip {
++  position: absolute; display: flex; align-items: center; gap: 10px; padding: 10px 16px;
++  background: var(--color-surface-elevated); border: 1px solid var(--color-border); border-radius: 999px;
++  box-shadow: var(--shadow-menu); font-size: 0.8rem; color: var(--color-text-secondary); white-space: nowrap;
++  animation: hero-float 7s ease-in-out infinite;
++}
++.hero-chip b { color: var(--color-accent-hover); letter-spacing: 0.08em; }
++.hero-chip-top { top: -22px; right: -12px; }
++.hero-chip-bottom { bottom: -22px; left: -20px; animation-delay: -3.5s; }
++.hero-bars { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
++.hero-bars i { width: 4px; height: 45%; border-radius: 2px; background: var(--color-accent); }
++.hero-bars i:nth-child(2) { height: 75%; }
++.hero-bars i:nth-child(3) { height: 60%; }
++.hero-bars i:nth-child(4) { height: 100%; }
++@keyframes hero-float { 50% { transform: translateY(-8px); } }
++@media (min-width: 960px) {
++  .home-top-inner { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); }
++  .hero-visual { display: block; position: relative; width: 100%; max-width: 400px; justify-self: end; }
++}
+ .eyebrow {
+   display: inline-flex; align-items: center; gap: 12px;
+   font-size: var(--fs-small);
+@@ -292,8 +332,9 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ .auth-controls[data-state='loading'] .when-user,
+ .auth-controls[data-state='guest'] .when-user,
+ .auth-controls[data-state='user'] .when-guest { display: none; }
+-.auth-controls[data-state='user'] .home-pick { background: var(--color-accent); border-color: transparent; color: var(--on-accent); }
+-.auth-controls[data-state='user'] .home-pick:hover { background: var(--color-accent-hover); }
++/* у гостя главное действие — войти, поэтому «Создать форму» выглядит второстепенной */
++.auth-controls[data-state='guest'] .home-pick { background: transparent; color: var(--color-text-primary); border-color: var(--color-border); }
++.auth-controls[data-state='guest'] .home-pick:hover { background: var(--color-surface-elevated); border-color: var(--color-accent); box-shadow: none; }
+ .user-role {
+   display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px;
+   border: 1px solid var(--color-border); border-radius: 999px;
+@@ -303,16 +344,13 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ 
+ /* ---------- Главная: разделы ---------- */
+ .section { padding-block: clamp(64px, 11vw, 128px); border-top: 1px solid var(--color-border); }
++/* переход по кнопке «Создать форму»: заголовок и карточки целиком в окне */
++#forms { scroll-margin-top: calc(32px - clamp(64px, 11vw, 128px)); }
+ .section-head { margin-bottom: clamp(32px, 5vw, 56px); max-width: 40em; }
+ .section-head h2 {
+   font-size: var(--fs-h2); font-weight: 600; line-height: 1.1; letter-spacing: -0.025em;
+ }
+ .section-head p { margin-top: 16px; color: var(--color-text-secondary); }
+-.section-index {
+-  display: block; margin-bottom: 16px;
+-  font-size: var(--fs-small); letter-spacing: 0.14em; color: var(--color-accent);
+-  font-variant-numeric: tabular-nums;
+-}
+ 
+ /* Выбор типа формы: на телефоне — компактные строки, на широком экране — раскрывающиеся панели */
+ .picker { display: grid; gap: 12px; }
+@@ -324,7 +362,6 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ }
+ .pick:hover, .pick.is-active { border-color: var(--color-accent); }
+ .pick:focus-visible { outline: 2px solid var(--color-accent-hover); outline-offset: 3px; border-radius: var(--radius-sheet); }
+-.pick-index { display: none; }
+ .pick-glyph {
+   display: grid; place-items: center; width: 52px; height: 52px;
+   border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-background); color: var(--color-accent);
+@@ -362,8 +399,6 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+     flex-grow: 2.7; box-shadow: var(--shadow-card);
+     background: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 62%), var(--color-surface-elevated);
+   }
+-  .pick-index { display: block; position: absolute; top: 24px; left: 26px; font-size: var(--fs-small); letter-spacing: 0.14em; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; transition: color 0.3s var(--ease); }
+-  .pick.is-active .pick-index { color: var(--color-accent); }
+   .pick-glyph { position: absolute; top: 18px; right: 22px; width: 76px; height: 76px; border-radius: 22px; }
+   .pick-glyph svg { width: 42px; height: 42px; }
+   .pick.is-active .pick-glyph { transform: scale(1.1) rotate(-4deg); }
+@@ -379,13 +414,12 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ }
+ 
+ /* Порядок работы — строки как «Направления» на nmchv.ru */
+-.steps { counter-reset: step; border-top: 1px solid var(--color-border); }
++.steps { border-top: 1px solid var(--color-border); }
+ .steps li {
+-  position: relative; overflow: hidden; counter-increment: step;
+-  display: grid; grid-template-columns: 56px minmax(0, 0.8fr) minmax(0, 1fr); align-items: center; gap: 12px 20px;
++  position: relative; overflow: hidden;
++  display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); align-items: center; gap: 12px 20px;
+   padding-block: clamp(20px, 3vw, 30px); border-bottom: 1px solid var(--color-border);
+ }
+-.steps li::before { content: '0' counter(step); font-size: var(--fs-small); color: var(--color-accent); letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
+ .steps li::after { content: ''; position: absolute; inset: auto auto 0 0; width: 42%; height: 1px; background: linear-gradient(90deg, var(--color-accent), transparent); transform: scaleX(0); transform-origin: left; }
+ .steps h3 { font-size: clamp(1.15rem, 1rem + 1vw, 1.75rem); font-weight: 500; letter-spacing: -0.015em; line-height: 1.25; transition: transform 0.35s var(--ease), color 0.3s var(--ease); }
+ .steps p { color: var(--color-text-secondary); font-size: var(--fs-small); line-height: 1.7; }
+@@ -399,8 +433,7 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+   .home-top { min-height: 0; padding-block: 56px 72px; }
+ }
+ @media (max-width: 680px) {
+-  .steps li { grid-template-columns: 38px minmax(0, 1fr); gap: 8px 12px; }
+-  .steps p { grid-column: 2; }
++  .steps li { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+ }
+ 
+ /* ---------- Fields ---------- */

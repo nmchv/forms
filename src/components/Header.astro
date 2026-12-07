@@ -1,5 +1,4 @@
 ---
-import { config } from '../lib/config';
 import ThemeToggle from './ThemeToggle.astro';
 interface Props {}
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
@@ -16,7 +15,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
     <div class="header-actions">
       <nav class="nav" aria-label="Основная навигация">
         <a href="/" data-nav="home" aria-current={current('/')}>Главная</a>
-        <a href={config.loginOrigin} target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
+        <a href="/cabinet" data-nav="cabinet" aria-current={current('/cabinet')}>Личный кабинет</a>
         <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
       </nav>
       <ThemeToggle lang="ru" />

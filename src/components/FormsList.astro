@@ -21,7 +21,7 @@ const forms = [
   {
     title: 'Опрос обратной связи',
     desc: 'Сбор отзывов без регистрации — только электронная почта.',
-    tags: [],
+    tags: ['Без регистрации', 'Срок приёма ответов'],
     href: '/forms?kind=form&anonymous=1',
     action: 'Создать опрос',
     glyph: '<path pathLength="1" d="M7 10h34v24H22l-9 7v-7H7z"/><path pathLength="1" d="M16 19h16M16 26h10"/>',
@@ -31,23 +31,19 @@ const forms = [
 <section id="forms" class="section" aria-labelledby="forms-title">
   <div class="container">
     <div class="section-head" data-reveal>
-      <span class="section-index">01</span>
       <h2 id="forms-title">Что вы хотите создать?</h2>
       <p>Выберите подходящий вариант — форму можно создать в одно нажатие.</p>
     </div>
     <div class="picker" id="picker" data-reveal>
       {forms.map((f, i) => (
         <a class={`pick${i === 0 ? ' is-active' : ''}`} href={f.href}>
-          <span class="pick-index" aria-hidden="true">0{i + 1}</span>
           <span class="pick-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></span>
           <span class="pick-body">
             <span class="pick-title">{f.title}</span>
             <span class="pick-more">
               <span class="pick-more-inner">
                 <span class="pick-desc">{f.desc}</span>
-                {f.tags.length > 0 && (
-                  <span class="pick-tags">{f.tags.map((t) => <span class="pick-tag">{t}</span>)}</span>
-                )}
+                <span class="pick-tags">{f.tags.map((t) => <span class="pick-tag">{t}</span>)}</span>
               </span>
             </span>
           </span>

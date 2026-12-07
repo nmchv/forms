@@ -4,20 +4,39 @@
 <section class="home-top" id="home-top" data-greet="loading" aria-labelledby="hero-title">
   <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
   <div class="container home-top-inner">
-    <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
-    <h1 id="hero-title" data-reveal style="--d:80ms">
-      <span class="hero-greet hero-swap" id="hero-greet">Анкеты и тесты</span>
-      <span class="hero-sub hero-swap" id="hero-sub">для ваших уроков</span>
-    </h1>
-    <p class="lead hero-swap" id="hero-lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
-    <div data-reveal style="--d:280ms">
-      <div id="auth-controls" class="auth-controls" data-state="loading">
-        <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
-        <a href="#forms" class="btn btn-ghost home-pick">Выбрать тип формы</a>
-        <span id="user-role" class="user-role when-user"></span>
-        <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
-        <a href="/forms?kind=form&anonymous=1" id="hero-create" class="btn when-user">Создать форму обратной связи</a>
-        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
+    <div class="home-copy">
+      <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
+      <h1 id="hero-title" data-reveal style="--d:80ms">
+        <span class="hero-greet hero-swap" id="hero-greet">Анкеты и тесты</span>
+        <span class="hero-sub hero-swap" id="hero-sub">для ваших уроков</span>
+      </h1>
+      <p class="lead hero-swap" id="hero-lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
+      <div data-reveal style="--d:280ms">
+        <div id="auth-controls" class="auth-controls" data-state="loading">
+          <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
+          <a href="#forms" id="hero-create" class="btn home-pick">Создать форму</a>
+          <span id="user-role" class="user-role when-user"></span>
+          <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
+          <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- декоративный пример формы: уравновешивает текст на широком экране -->
+    <div class="hero-visual" aria-hidden="true" data-reveal style="--d:240ms">
+      <div class="hero-card">
+        <p class="hero-card-kind">Тест по географии</p>
+        <p class="hero-card-question">Какая река самая длинная в России?</p>
+        <ul>
+          <li>Волга</li>
+          <li class="is-chosen">Обь (с Иртышом)</li>
+          <li>Енисей</li>
+        </ul>
+      </div>
+      <div class="hero-chip hero-chip-top"><b>GEO7K2</b><span>короткая ссылка</span></div>
+      <div class="hero-chip hero-chip-bottom">
+        <span class="hero-bars"><i></i><i></i><i></i><i></i></span>
+        <span>ответы собираются сами</span>
       </div>
     </div>
   </div>
@@ -69,6 +88,7 @@
     controls.dataset.state = state;
 
     if (state === 'guest' || !result?.user) {
+      createLink.hidden = false;
       greet.textContent = GUEST.greet;
       sub.textContent = GUEST.sub;
       lead.textContent = GUEST.lead;
