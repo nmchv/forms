@@ -1,43 +1,84 @@
 ---
-import { config } from '../lib/config';
-const ecosystem = [
-  { href: 'https://www.teacher.nmchv.ru', label: 'Дневник учителя' },
-  { href: 'https://www.geotrainer.nmchv.ru', label: 'Геотренажер' },
-  { href: 'https://www.tutor.nmchv.ru', label: 'Тьюторская платформа' },
-  { href: 'https://www.exam.nmchv.ru', label: 'Exam trainer' },
-  { href: 'https://www.wiki.nmchv.ru', label: 'Учебные материалы' },
-  { href: 'https://www.game.nmchv.ru', label: 'Terra Incognita' },
-  { href: 'https://www.graph.nmchv.ru', label: 'Граф знаний' },
-  { href: 'https://www.map.nmchv.ru', label: 'Интерактивная карта' },
-];
+// Общий подвал сервисов экосистемы nmchv. Ссылки конкретного сайта — в src/lib/footer.ts.
+import { footer } from '../lib/footer';
+
+const columns = [footer.site, footer.services, footer.help];
+
+const OWNER = 'Немичев Алексей';
+const START = 2026;
+// год берётся на момент сборки сайта
+const now = new Date().getFullYear();
+const years = now > START ? `${START}–${now}` : `${START}`;
+
+const isExternal = (href: string) => /^https?:\/\//.test(href);
 ---
 <footer class="site-footer">
   <div class="container">
     <div class="footer-grid">
-      <nav aria-label="Разделы сервиса">
-        <h2 class="footer-title">Формы</h2>
-        <ul class="footer-links">
-          <li><a href="/forms?kind=form">Создать анкету</a></li>
-          <li><a href="/forms?kind=test">Создать тест</a></li>
-          <li><a href="/forms?kind=form&amp;anonymous=1">Создать форму обратной связи</a></li>
-          <li><a href="/my">Мои формы</a></li>
-          <li><a href="/cabinet">Личный кабинет</a></li>
-          <li><a href="/login">Вход</a></li>
-        </ul>
-      </nav>
-      <nav aria-label="Экосистема nmchv">
-        <h2 class="footer-title">Другие сервисы nmchv</h2>
-        <ul class="footer-links">
-          <li><a href={`${config.mainOrigin}/`} target="_blank" rel="noopener noreferrer">nmchv.ru</a></li>
-          {ecosystem.map((s) => (
-            <li><a href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a></li>
-          ))}
-        </ul>
-      </nav>
+      {columns.map((column) => (
+        <nav aria-label={column.title}>
+          <h2 class="footer-title">{column.title}</h2>
+          <ul>
+            {column.links.filter((link) => link.href).map((link) => (
+              <li>
+                <a
+                  href={link.href}
+                  target={isExternal(link.href) ? '_blank' : undefined}
+                  rel={isExternal(link.href) ? 'noopener noreferrer' : undefined}
+                >{link.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))}
     </div>
-    <div class="footer-info">
-      <p>© 2026 nmchv.</p>
-      <p>Независимая образовательная экосистема.</p>
+    <div class="footer-bottom">
+      <p>Экосистема <a href="https://www.nmchv.ru" target="_blank" rel="noopener noreferrer">nmchv</a></p>
+      <p>© {years} {OWNER}. Все права защищены.</p>
     </div>
   </div>
 </footer>
+
+<style>
+  /* Стили внутри компонента, чтобы подвал переносился одним файлом.
+     Запасные значения нужны сайтам, где нет токенов дизайн-системы nmchv. */
+  .site-footer {
+    border-top: 1px solid var(--color-border, #292e38);
+    /* снизу запас, чтобы кнопка помощника не закрывала строку о правах */
+    padding-block: 48px 96px;
+    color: var(--color-text-secondary, #969eab);
+    font-size: var(--fs-small, 0.875rem);
+  }
+  h2, p, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  .footer-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px;
+    padding-bottom: 32px;
+  }
+  .footer-title {
+    margin-bottom: 12px;
+    font-size: var(--fs-small, 0.875rem);
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-text-primary, #f2f4f7);
+  }
+  a { color: inherit; text-decoration: none; transition: color 0.25s ease; }
+  a:hover { color: var(--color-text-primary, #f2f4f7); }
+  li a { display: inline-flex; align-items: center; min-height: 36px; }
+  .footer-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 24px;
+    padding-top: 24px;
+    border-top: 1px solid var(--color-border, #292e38);
+  }
+  .footer-bottom a { color: var(--color-text-primary, #f2f4f7); }
+  @media (max-width: 700px) {
+    .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    li a { min-height: 44px; }
+  }
+</style>
