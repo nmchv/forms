@@ -1,19 +1,63 @@
-// nmchv Assistant — клиентская логика интерфейса (самодостаточный JS).
+// Помощник Forms: логика окна (самодостаточный JS без сборки).
+// Разделы: главная, уведомления, помощь, поддержка. Все данные приходят через RPC Supabase;
+// автора обращения в поддержку определяет сервер по сессии, поэтому ни почту, ни id здесь не отправляем.
 (function () {
+  'use strict';
+
   // Настройки приходят со страницы (src/components/EcosystemScripts.astro), в коде ключей и адресов нет.
   var CFG = window.NMCHV_FORMS_CONFIG || {};
   var SUPABASE_URL = CFG.supabaseUrl || '';
   var SUPABASE_ANON_KEY = CFG.supabaseAnonKey || '';
   var STORAGE_KEY = CFG.storageKey || 'nmchv-forms-auth';
-  var AVATAR_ID = 'assistant-avatar';
-  var PANEL_ID = 'assistant-panel';
-  var BADGE_ID = 'assistant-badge';
+
+  var avatar = document.getElementById('assistant-avatar');
+  var panel = document.getElementById('assistant-panel');
+  var badge = document.getElementById('assistant-badge');
+  if (!panel) return;
 
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    console.warn('[nmchv Assistant] Supabase URL или ANON_KEY не заданы. Проверьте PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
+    console.warn('[Помощник] Не заданы PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
   }
 
-  // Токен берём у supabase-js (он обновляет сессию); запасной вариант — сохранённая сессия, если срок не истёк.
+  var SECTIONS = ['home', 'notifications', 'help', 'support'];
+  var ICON_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  var ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>';
+  var ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle pathLength="1" cx="12" cy="12" r="10"/><path pathLength="1" d="m7.5 12.5 3 3 6-6.5"/></svg>';
+
+  var state = {
+    section: 'home',
+    signedIn: null,        // null — ещё не знаем
+    user: null,            // { name, role }
+    notes: null,           // массив уведомлений или null, пока не загружены
+    support: null,         // ответ forms_support_get
+    supportMode: 'write',
+    supportSent: false,
+  };
+
+  /* ---------- утилиты ---------- */
+
+  // Узел DOM без innerHTML: любой текст из базы попадает на страницу только как textContent.
+  function h(tag, attrs) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      for (var key in attrs) {
+        var value = attrs[key];
+        if (value === false || value == null) continue;
+        if (key === 'class') node.className = value;
+        else if (key === 'html') node.innerHTML = value; // только для собственных константных иконок
+        else if (key === 'text') node.textContent = value;
+        else node.setAttribute(key, value === true ? '' : value);
+      }
+    }
+    for (var i = 2; i < arguments.length; i++) {
+      var child = arguments[i];
+      if (child == null || child === false) continue;
+      node.append(child.nodeType ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+  function $(id) { return document.getElementById(id); }
+
   function accessToken() {
     if (typeof CFG.getAccessToken === 'function') {
       return Promise.resolve(CFG.getAccessToken()).catch(function () { return null; });
@@ -27,18 +71,9 @@
     }
   }
 
-  // Ссылки из уведомлений: только внутри сайта или https; иначе javascript:/data: можно было бы подсунуть.
-  function safeLink(link) {
-    try {
-      var url = new URL(String(link), window.location.origin);
-      if (url.origin === window.location.origin || url.protocol === 'https:') return url.href;
-    } catch (e) { /* некорректная ссылка */ }
-    return null;
-  }
-
-  function supabaseRpc(functionName, params) {
+  function rpc(name, params) {
     return accessToken().then(function (token) {
-      return fetch(SUPABASE_URL + '/rest/v1/rpc/' + functionName, {
+      return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
         method: 'POST',
         headers: {
           apikey: SUPABASE_ANON_KEY,
@@ -48,275 +83,515 @@
         body: JSON.stringify(params || {}),
       });
     }).then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.statusText); });
-      return r.json();
-    }).catch(function (err) {
-      console.error('[nmchv Assistant] RPC ' + functionName + ' ошибка:', err);
-      throw err;
+      if (r.ok) return r.status === 204 ? null : r.json();
+      return r.text().then(function (text) {
+        var message = text;
+        try { message = JSON.parse(text).message || text; } catch (e) { /* не JSON */ }
+        var err = new Error(message || r.statusText);
+        err.code = String(message).trim();
+        throw err;
+      });
     });
   }
 
-  function escapeHtml(text) {
-    var div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+  var ERRORS = {
+    auth_required: 'Войдите в аккаунт, чтобы продолжить.',
+    service_access_required: 'У вас нет доступа к сервису форм.',
+    rate_limited: 'Слишком много обращений за час. Попробуйте позже.',
+    required_missing: 'Заполните обязательные поля.',
+    invalid_data: 'Проверьте введённые данные.',
+    support_unavailable: 'Поддержка пока не настроена.',
+    forbidden: 'Недостаточно прав.',
+    not_found: 'Не найдено.',
+  };
+  function errorText(err) {
+    if (err && ERRORS[err.code]) return ERRORS[err.code];
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Нет связи. Проверьте интернет.';
+    return 'Не получилось. Попробуйте ещё раз.';
   }
 
-  function createEmpty(text) {
-    var el = document.createElement('div');
-    el.className = 'assistant-empty';
-    el.textContent = text;
-    return el;
+  // Ссылки из уведомлений: только внутри сайта или https; иначе можно было бы подсунуть javascript:/data:.
+  function safeLink(link) {
+    try {
+      var url = new URL(String(link), window.location.origin);
+      if (url.origin === window.location.origin || url.protocol === 'https:') return url;
+    } catch (e) { /* некорректная ссылка */ }
+    return null;
   }
 
-  function statCard(label, value) {
-    var card = document.createElement('div');
-    card.className = 'assistant-stat-card';
-    card.innerHTML = '<div class="assistant-stat-value">' + value + '</div><div class="assistant-stat-label">' + escapeHtml(label) + '</div>';
-    return card;
+  function when(iso) {
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return '';
+    var diff = Date.now() - date.getTime();
+    if (diff < 60000) return 'только что';
+    if (diff < 3600000) return Math.floor(diff / 60000) + ' мин назад';
+    return date.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
 
-  var avatar = document.getElementById(AVATAR_ID);
-  var panel = document.getElementById(PANEL_ID);
-  var badge = document.getElementById(BADGE_ID);
-  var closeBtn = document.querySelector('.assistant-panel-close');
-  var navItems = Array.from(document.querySelectorAll('.assistant-nav-item'));
-  var sections = Array.from(document.querySelectorAll('.assistant-section'));
-  var quickBtns = Array.from(document.querySelectorAll('.assistant-quick-btn'));
-  var greeting = document.getElementById('assistant-greeting');
+  function empty(text) { return h('p', { class: 'ap-empty' }, text); }
 
-  function openPanel() {
-    if (panel) { panel.hidden = false; panel.classList.add('assistant-panel--open'); }
+  /* ---------- открытие и закрытие ---------- */
+
+  function isOpen() { return !panel.hidden && panel.classList.contains('assistant-panel--open'); }
+
+  function openPanel(section) {
+    panel.hidden = false;
+    // кадр на отрисовку, чтобы сработала анимация появления
+    requestAnimationFrame(function () { panel.classList.add('assistant-panel--open'); });
     if (avatar) avatar.setAttribute('aria-expanded', 'true');
+    showSection(section || state.section);
+    refreshUser();
   }
-  function closePanel() {
-    if (panel) { panel.hidden = true; panel.classList.remove('assistant-panel--open'); }
+  function closePanel(restoreFocus) {
+    panel.classList.remove('assistant-panel--open');
+    panel.hidden = true;
     if (avatar) avatar.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && avatar && avatar.offsetParent !== null) avatar.focus();
   }
+  function toggle() { if (isOpen()) closePanel(); else openPanel(); }
 
-  function togglePanel() {
-    if (panel && !panel.hidden && panel.classList.contains('assistant-panel--open')) closePanel();
-    else openPanel();
-  }
-
-  window.addEventListener('assistant:toggle', togglePanel);
-
-  if (avatar) {
-    avatar.addEventListener('click', togglePanel);
-  }
-  if (closeBtn) {
-    closeBtn.addEventListener('click', closePanel);
-  }
+  window.addEventListener('assistant:toggle', toggle);
+  window.addEventListener('assistant:closed', function () { closePanel(); });
+  if (avatar) avatar.addEventListener('click', toggle);
+  panel.querySelector('.ap-close').addEventListener('click', function () { closePanel(true); });
 
   document.addEventListener('click', function (e) {
-    if (!panel || panel.hidden) return;
+    if (!isOpen()) return;
     var target = e.target;
-    // клик по 3D-аватару не считается кликом «мимо», иначе панель сразу закроется
-    if (target.closest && target.closest('.nmchv-avatar-widget')) return;
-    if (!panel.contains(target) && !avatar?.contains(target)) {
-      closePanel();
-    }
+    if (target.closest && target.closest('.nmchv-avatar-widget')) return; // клик по 3D-аватару обрабатывает он сам
+    if (!panel.contains(target) && !(avatar && avatar.contains(target))) closePanel();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && isOpen()) closePanel(true);
   });
 
-  window.addEventListener('assistant:closed', closePanel);
+  /* ---------- разделы ---------- */
 
-  // ---------- Навигация ----------
+  var tabs = Array.prototype.slice.call(panel.querySelectorAll('.ap-tab'));
+  var sections = {};
+  SECTIONS.forEach(function (id) { sections[id] = $('assistant-section-' + id); });
+  var line = $('assistant-tab-line');
 
   function showSection(name) {
-    navItems.forEach(function (item) {
-      var isActive = item.dataset.section === name;
-      item.classList.toggle('assistant-nav-item--active', isActive);
-      item.setAttribute('aria-selected', String(isActive));
+    if (SECTIONS.indexOf(name) === -1) name = 'home';
+    state.section = name;
+    tabs.forEach(function (tab) {
+      var active = tab.dataset.section === name;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
     });
-    sections.forEach(function (sec) {
-      var isCurrent = sec.id === 'assistant-section-' + name;
-      sec.hidden = !isCurrent;
-      sec.classList.toggle('assistant-section--active', isCurrent);
+    SECTIONS.forEach(function (id) {
+      var current = id === name;
+      sections[id].hidden = !current;
+      sections[id].classList.toggle('is-active', current);
     });
-    if (name === 'notifications') loadNotificationsSection();
-    if (name === 'surveys') loadStatsSection();
-    if (name === 'help') loadHelpSection();
+    if (line) line.style.setProperty('--ap-line', SECTIONS.indexOf(name) * 100 + '%');
+    $('assistant-section-' + name).parentElement.scrollTop = 0;
+    if (name === 'home') renderHome();
+    if (name === 'notifications') openNotifications();
+    if (name === 'support') loadSupport();
   }
 
-  navItems.forEach(function (item) {
-    item.addEventListener('click', function () { showSection(item.dataset.section || 'home'); });
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener('click', function () { showSection(tab.dataset.section); });
+    tab.addEventListener('keydown', function (e) {
+      var next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
+      if (next === null) return;
+      e.preventDefault();
+      var target = tabs[(next + tabs.length) % tabs.length];
+      target.focus();
+      showSection(target.dataset.section);
+    });
+  });
+  panel.addEventListener('click', function (e) {
+    var go = e.target.closest && e.target.closest('[data-go]');
+    if (go) showSection(go.dataset.go);
   });
 
-  quickBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () { showSection(btn.dataset.action || 'home'); });
-  });
+  /* ---------- пользователь и приветствие ---------- */
 
-  // ---------- Контекстная помощь ----------
+  function firstName(full) {
+    var name = String(full || '').trim();
+    if (!name || name === 'Пользователь') return '';
+    if (name.indexOf('@') !== -1) return name.split('@')[0];
+    return name;
+  }
 
-  var CONTEXT_HELP = {
-    '/': { title: 'Знакомство с Forms', text: 'Создавайте анкеты и опросы, собирайте ответы учащихся и родителей в одном месте.' },
-    '/my': { title: 'Мои анкеты', text: 'Здесь собраны все ваши анкеты: черновики, опубликованные и архивные.' },
-    '/forms': { title: 'Создание анкеты', text: 'Добавьте вопросы, укажите обязательные поля и настройте срок приёма ответов.' },
-    '/f': { title: 'Редактор анкеты', text: 'Размещайте вопросы логически: от простого к сложному.' },
-    '/results': { title: 'Результаты опроса', text: 'Просматривайте ответы, изучайте статистику и экспортируйте данные.' },
-  };
-
-  function setGreeting() {
-    var path = window.location.pathname;
-    var help = null;
-    for (var k in CONTEXT_HELP) {
-      if (path === k || path.startsWith(k + '/')) { help = CONTEXT_HELP[k]; break; }
-    }
-    if (greeting && help) {
-      greeting.innerHTML = '<strong>' + escapeHtml(help.title) + '.</strong> ' + escapeHtml(help.text);
-    } else if (greeting) {
-      greeting.textContent = 'Работайте с анкетами и результатами. Чем могу помочь?';
+  function renderHello() {
+    var title = $('assistant-hello');
+    var text = $('assistant-hello-text');
+    var status = $('assistant-status');
+    title.replaceChildren();
+    if (state.signedIn && state.user) {
+      var name = firstName(state.user.name);
+      title.append(name ? 'Здравствуйте, ' : 'Здравствуйте!', name ? h('em', null, name) : null, name ? '!' : null);
+      text.textContent = 'Здесь собраны уведомления, помощь и связь с поддержкой.';
+      status.textContent = name || 'Формы nmchv';
+    } else {
+      title.textContent = 'Здравствуйте!';
+      text.textContent = 'Войдите в аккаунт nmchv, чтобы видеть уведомления и писать в поддержку.';
+      status.textContent = 'Формы nmchv';
     }
   }
 
-  setGreeting();
+  function refreshUser() {
+    return accessToken().then(function (token) {
+      state.signedIn = !!token;
+      if (!token) { state.user = null; return null; }
+      return typeof CFG.getUser === 'function' ? CFG.getUser() : null;
+    }).then(function (user) {
+      state.user = user || null;
+      renderHello();
+    }).catch(function () { renderHello(); });
+  }
 
-  // ---------- Уведомления ----------
+  /* ---------- уведомления ---------- */
 
   function setUnread(count) {
-    badge.textContent = String(count);
-    badge.hidden = count === 0;
+    if (badge) { badge.textContent = String(count); badge.hidden = count === 0; }
     if (avatar) avatar.classList.toggle('assistant-avatar--notify', count > 0);
-    // точка на 3D-аватаре
     var widget = document.querySelector('.nmchv-avatar-widget');
     if (widget) widget.dataset.notify = String(count > 0);
+    var tabCount = $('assistant-tab-count');
+    if (tabCount) { tabCount.textContent = count > 9 ? '9+' : String(count); tabCount.hidden = count === 0; }
+  }
+
+  function unreadCount() {
+    return (state.notes || []).filter(function (n) { return !n.read_at; }).length;
+  }
+
+  function loadNotes() {
+    return rpc('assistant_notifications_list', {}).then(function (list) {
+      state.notes = list || [];
+      setUnread(unreadCount());
+      return state.notes;
+    });
   }
 
   function refreshBadge() {
-    if (!badge) return;
+    return accessToken().then(function (token) {
+      if (!token) { state.notes = null; setUnread(0); return; }
+      return loadNotes().then(function () {
+        if (state.section === 'home' && isOpen()) renderHome();
+        if (state.section === 'notifications' && isOpen()) renderNotes();
+      });
+    }).catch(function () { /* значок обновится при следующей попытке */ });
+  }
+
+  // Открыть уведомление: ссылка внутри окна (?assistant=…) переключает раздел, остальные — переход.
+  function followLink(link) {
+    var url = safeLink(link);
+    if (!url) return;
+    var target = url.searchParams.get('assistant');
+    if (url.origin === window.location.origin && target && SECTIONS.indexOf(target) !== -1) {
+      showSection(target);
+      return;
+    }
+    window.location.href = url.href;
+  }
+
+  function noteNode(n, withDelete) {
+    var unread = !n.read_at;
+    var link = n.link && safeLink(n.link);
+    var node = h('article', { class: 'ap-note' + (unread ? ' is-unread' : '') + (link ? ' is-link' : '') },
+      h('div', { class: 'ap-note-title', text: n.title }),
+      n.body ? h('div', { class: 'ap-note-body', text: n.body }) : null,
+      h('div', { class: 'ap-note-time', text: when(n.created_at) }));
+    if (link) {
+      node.tabIndex = 0;
+      node.setAttribute('role', 'link');
+      node.addEventListener('click', function () { followLink(n.link); });
+      node.addEventListener('keydown', function (e) { if (e.key === 'Enter') followLink(n.link); });
+    }
+    if (withDelete) {
+      var del = h('button', { type: 'button', class: 'ap-note-del', 'aria-label': 'Удалить уведомление «' + n.title + '»', html: ICON_CLOSE });
+      del.addEventListener('click', function (e) {
+        e.stopPropagation();
+        removeNotes([n.id], [node]);
+      });
+      node.append(del);
+    }
+    return node;
+  }
+
+  function renderHome() {
+    var box = $('assistant-recent');
+    box.replaceChildren();
+    if (state.signedIn === false) { box.append(empty('Войдите, чтобы видеть уведомления.')); return; }
+    if (state.notes === null) { box.append(empty('Загрузка…')); refreshBadge(); return; }
+    var latest = state.notes.slice(0, 2);
+    if (!latest.length) { box.append(empty('Новых уведомлений нет.')); return; }
+    latest.forEach(function (n) { box.append(noteNode(n, false)); });
+  }
+
+  function renderNotes() {
+    var list = $('assistant-notifications-list');
+    var clear = $('assistant-clear');
+    list.replaceChildren();
+    if (state.signedIn === false) { clear.hidden = true; list.append(empty('Войдите, чтобы видеть уведомления.')); return; }
+    if (state.notes === null) { clear.hidden = true; list.append(empty('Загрузка…')); return; }
+    clear.hidden = state.notes.length === 0;
+    if (!state.notes.length) { list.append(empty('Уведомлений нет.')); return; }
+    state.notes.forEach(function (n) { list.append(noteNode(n, true)); });
+  }
+
+  // Раздел открыт — показываем всё и отмечаем непрочитанное прочитанным (точки остаются до следующего открытия).
+  function openNotifications() {
+    renderNotes();
     accessToken().then(function (token) {
-      if (!token) { setUnread(0); return null; }
-      return supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
-        var count = (notifications || []).filter(function (n) { return !n.read_at; }).length;
-        setUnread(count);
+      if (!token) { state.signedIn = false; renderNotes(); return; }
+      return loadNotes().then(function () {
+        renderNotes();
+        var unread = state.notes.filter(function (n) { return !n.read_at; }).map(function (n) { return n.id; });
+        if (!unread.length) return;
+        return rpc('assistant_notifications_mark_read', { p_ids: unread }).then(function () {
+          var now = new Date().toISOString();
+          state.notes.forEach(function (n) { if (unread.indexOf(n.id) !== -1) n.read_at = now; });
+          setUnread(0);
+        });
       });
-    }).catch(function () { setUnread(0); });
+    }).catch(function () {
+      $('assistant-notifications-list').replaceChildren(empty('Не удалось загрузить уведомления.'));
+    });
   }
 
-  function loadNotificationsSection() {
-    var list = document.getElementById('assistant-notifications-list');
-    if (!list) return;
-    supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
-      list.replaceChildren();
-      if (!(notifications && notifications.length)) {
-        list.appendChild(createEmpty('Уведомлений нет.'));
-        refreshBadge();
-        return;
-      }
-      var unreadIds = [];
-      notifications.forEach(function (n) {
-        var unread = !n.read_at;
-        if (unread) unreadIds.push(n.id);
-        var item = document.createElement('div');
-        item.className = 'assistant-notification-item ' + (unread ? 'assistant-notification--unread' : '');
-        var html = '<div class="assistant-notification-title">' + escapeHtml(n.title) + '</div>';
-        if (n.body) html += '<div class="assistant-notification-body">' + escapeHtml(n.body) + '</div>';
-        html += '<div class="assistant-notification-meta"><span>' + new Date(n.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</span>';
-        if (unread) html += '<span class="assistant-notification-dot"></span>';
-        html += '</div>';
-        item.innerHTML = html;
-        var target = n.link ? safeLink(n.link) : null;
-        if (target) {
-          item.style.cursor = 'pointer';
-          item.addEventListener('click', function () { window.location.href = target; });
-        }
-        list.appendChild(item);
+  function removeNotes(ids, nodes) {
+    nodes.forEach(function (node) { node.classList.add('is-leaving'); });
+    rpc('assistant_notifications_delete', { p_ids: ids }).then(function () {
+      state.notes = (state.notes || []).filter(function (n) { return ids.indexOf(n.id) === -1; });
+      setUnread(unreadCount());
+      window.setTimeout(renderNotes, 280);
+    }).catch(function () {
+      nodes.forEach(function (node) { node.classList.remove('is-leaving'); });
+      var list = $('assistant-notifications-list');
+      list.prepend(h('p', { class: 'ap-result', 'data-type': 'error', role: 'alert', text: 'Не удалось удалить. Попробуйте ещё раз.' }));
+    });
+  }
+
+  $('assistant-clear').addEventListener('click', function () {
+    var ids = (state.notes || []).map(function (n) { return n.id; });
+    if (!ids.length) return;
+    if (!window.confirm('Удалить все уведомления (' + ids.length + ')?')) return;
+    removeNotes(ids, Array.prototype.slice.call($('assistant-notifications-list').children));
+  });
+
+  /* ---------- поддержка ---------- */
+
+  var supportView = $('assistant-support-view');
+  var modes = $('assistant-support-modes');
+
+  function loadSupport() {
+    supportView.replaceChildren(empty('Загрузка…'));
+    modes.hidden = true;
+    accessToken().then(function (token) {
+      if (!token) { supportView.replaceChildren(empty('Войдите в аккаунт, чтобы написать в поддержку.')); return; }
+      return rpc('forms_support_get', {}).then(function (info) {
+        state.support = info;
+        modes.hidden = !info.is_admin;
+        if (!info.is_admin) state.supportMode = 'write';
+        renderSupport();
       });
-      if (unreadIds.length) {
-        supabaseRpc('assistant_notifications_mark_read', { p_ids: unreadIds }).then(function () { refreshBadge(); });
+    }).catch(function (err) {
+      supportView.replaceChildren(empty(errorText(err)));
+    });
+  }
+
+  function renderSupport() {
+    Array.prototype.forEach.call(modes.querySelectorAll('button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === state.supportMode));
+    });
+    if (state.supportMode === 'inbox') return renderInbox();
+    if (state.supportMode === 'setup') return renderSetup();
+    renderWrite();
+  }
+
+  modes.addEventListener('click', function (e) {
+    var button = e.target.closest && e.target.closest('button[data-mode]');
+    if (!button) return;
+    state.supportMode = button.dataset.mode;
+    state.supportSent = false;
+    renderSupport();
+  });
+
+  function authorLine(info) {
+    var author = info.author || {};
+    return h('div', { class: 'ap-author' },
+      h('span', { html: ICON_USER }),
+      h('span', null,
+        'Обращение придёт от вас автоматически',
+        h('b', { text: [author.name, author.email].filter(Boolean).join(' · ') || 'Ваш аккаунт' })));
+  }
+
+  function renderWrite() {
+    var info = state.support;
+    if (!info) return;
+    if (state.supportSent) {
+      var again = h('button', { type: 'button', class: 'ap-ghost' }, 'Написать ещё');
+      again.addEventListener('click', function () { state.supportSent = false; renderWrite(); });
+      supportView.replaceChildren(h('div', { class: 'ap-done', role: 'status' },
+        h('span', { html: ICON_OK }),
+        h('h3', null, 'Обращение отправлено'),
+        h('p', null, 'Мы получили ваше сообщение вместе с контактами из аккаунта и ответим по почте.'),
+        again));
+      return;
+    }
+    if (!info.form_id) {
+      supportView.replaceChildren(
+        empty(info.is_admin ? 'Форма поддержки не выбрана. Откройте вкладку «Форма» и закрепите свою анкету.' : 'Поддержка пока не настроена. Загляните сюда позже.'));
+      return;
+    }
+
+    var questions = info.questions || [];
+    var form = h('form', { class: 'ap-form', novalidate: true, autocomplete: 'off' });
+    if (info.description) form.append(h('p', { class: 'ap-intro', text: info.description }));
+    form.append(authorLine(info));
+
+    questions.forEach(function (q, index) {
+      var star = q.required ? h('i', { 'aria-hidden': 'true' }, ' *') : null;
+      var box;
+      var name = 'q' + index;
+      if (q.type === 'single_choice' || q.type === 'multiple_choice') {
+        var kind = q.type === 'single_choice' ? 'radio' : 'checkbox';
+        box = h('fieldset', { class: 'ap-q', 'data-id': q.id, 'data-type': q.type }, h('legend', null, q.title, star));
+        q.options.forEach(function (o) {
+          box.append(h('label', { class: 'ap-opt' }, h('input', { type: kind, name: name, value: o.id }), h('span', { text: o.text })));
+        });
       } else {
-        refreshBadge();
+        var field = q.type === 'long_text'
+          ? h('textarea', { class: 'ap-input', id: 'assistant-' + name, maxlength: 5000, rows: 4 })
+          : h('input', { class: 'ap-input', id: 'assistant-' + name, type: 'text', maxlength: 5000 });
+        box = h('div', { class: 'ap-q', 'data-id': q.id, 'data-type': q.type },
+          h('label', { for: 'assistant-' + name }, q.title, star), field);
       }
-    }).catch(function () {
-      list.replaceChildren(createEmpty('Не удалось загрузить уведомления.'));
+      if (q.description) box.insertBefore(h('p', { class: 'ap-intro', text: q.description }), box.children[1] || null);
+      form.append(box);
     });
-  }
 
-  // ---------- Статистика ----------
+    var submit = h('button', { type: 'submit', class: 'ap-submit' }, 'Отправить');
+    var result = h('p', { class: 'ap-result', role: 'status', 'aria-live': 'polite' });
+    form.append(submit, result);
 
-  function loadStatsSection() {
-    var grid = document.getElementById('assistant-stats-grid');
-    if (!grid) return;
-    supabaseRpc('forms_live_my', {}).then(function (forms) {
-      forms = forms || [];
-      var now = new Date();
-      var recentDays = 7;
-      var published = forms.filter(function (f) { return !f.is_closed; });
-      var drafts = forms.filter(function (f) { return f.is_closed; });
-      var totalResponses = forms.reduce(function (sum, f) { return sum + Number(f.responses || 0); }, 0);
-      var withRecent = forms.filter(function (f) {
-        var created = new Date(f.created_at);
-        return now.getTime() - created.getTime() <= recentDays * 86400000 && Number(f.responses || 0) > 0;
-      });
-      var needingAttention = forms.filter(function (f) { return !f.is_closed && Number(f.responses || 0) === 0; }).map(function (f) { return f.title; });
-
-      grid.replaceChildren();
-      grid.appendChild(statCard('Всего анкет', forms.length));
-      grid.appendChild(statCard('Опубликовано', published.length));
-      grid.appendChild(statCard('Черновиков', drafts.length));
-      grid.appendChild(statCard('Ответов всего', totalResponses));
-      grid.appendChild(statCard('С новыми ответами', withRecent.length));
-      if (needingAttention.length) {
-        var attention = document.createElement('div');
-        attention.className = 'assistant-attention';
-        attention.innerHTML = '<strong>Требуют внимания:</strong><ul>' + needingAttention.map(function (t) { return '<li>' + escapeHtml(t) + '</li>'; }).join('') + '</ul>';
-        grid.appendChild(attention);
-      }
-    }).catch(function () {
-      grid.replaceChildren(createEmpty('Не удалось загрузить статистику.'));
-    });
-  }
-
-  // ---------- Инструкции ----------
-
-  function loadHelpSection() {
-    var list = document.getElementById('assistant-help-list');
-    if (!list) return;
-    supabaseRpc('assistant_instructions_list', {}).then(function (instructions) {
-      list.replaceChildren();
-      if (!(instructions && instructions.length)) {
-        list.appendChild(createEmpty('Инструкции пока не добавлены.'));
-        return;
-      }
-      instructions.forEach(function (ins) {
-        var item = document.createElement('div');
-        item.className = 'assistant-instruction-item';
-        item.innerHTML = '<div class="assistant-instruction-category">' + escapeHtml(ins.category) + '</div><div class="assistant-instruction-title">' + escapeHtml(ins.title) + '</div><div class="assistant-instruction-content">' + escapeHtml(ins.content) + '</div>';
-        list.appendChild(item);
-      });
-    }).catch(function () {
-      list.replaceChildren(createEmpty('Не удалось загрузить инструкции.'));
-    });
-  }
-
-  // ---------- Поддержка ----------
-
-  var supportFormEl = document.getElementById('assistant-support-form');
-  var formStatus = document.getElementById('assistant-form-status');
-  if (supportFormEl && supportFormEl.tagName === 'FORM') {
-    supportFormEl.addEventListener('submit', function (e) {
+    form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var formData = new FormData(supportFormEl);
-      var category = formData.get('category') || '';
-      var title = formData.get('title') || '';
-      var description = formData.get('description') || '';
-      var formId = formData.get('form_id') || '';
-      formStatus.textContent = 'Отправляем…';
-      supabaseRpc('assistant_support_create', {
-        p_category: category,
-        p_title: title,
-        p_description: description,
-        p_form_id: formId || null,
-      }).then(function () {
-        formStatus.textContent = 'Обращение отправлено. Мы ответим вам в ближайшее время.';
-        supportFormEl.reset();
+      var answers = {};
+      var missing = 0;
+      Array.prototype.forEach.call(form.querySelectorAll('.ap-q'), function (box) {
+        var id = box.dataset.id;
+        var value;
+        if (box.dataset.type === 'single_choice' || box.dataset.type === 'multiple_choice') {
+          var picked = Array.prototype.map.call(box.querySelectorAll('input:checked'), function (i) { return i.value; });
+          if (picked.length) value = picked;
+        } else {
+          var text = box.querySelector('.ap-input').value.trim();
+          if (text) value = text;
+        }
+        if (value !== undefined) answers[id] = value;
+        var question = questions.filter(function (q) { return q.id === id; })[0];
+        var bad = !!(question && question.required && value === undefined);
+        box.classList.toggle('is-invalid', bad);
+        if (bad) missing++;
+      });
+      if (missing) { result.dataset.type = 'error'; result.textContent = ERRORS.required_missing; return; }
+      if (!Object.keys(answers).length) { result.dataset.type = 'error'; result.textContent = 'Напишите хотя бы одно сообщение.'; return; }
+
+      submit.disabled = true;
+      result.dataset.type = '';
+      result.textContent = 'Отправляем…';
+      rpc('forms_support_submit', { p_answers: answers }).then(function () {
+        state.supportSent = true;
+        renderWrite();
       }).catch(function (err) {
-        formStatus.textContent = err && err.message ? err.message : 'Не удалось отправить обращение.';
+        submit.disabled = false;
+        result.dataset.type = 'error';
+        result.textContent = errorText(err);
       });
     });
+    supportView.replaceChildren(form);
   }
 
-  window.addEventListener('assistant:refresh', refreshBadge);
+  function renderInbox() {
+    supportView.replaceChildren(empty('Загрузка…'));
+    rpc('forms_support_inbox', {}).then(function (rows) {
+      if (!rows.length) { supportView.replaceChildren(empty('Обращений пока нет.')); return; }
+      supportView.replaceChildren.apply(supportView, rows.map(function (m) {
+        var done = !!m.handled_at;
+        var card = h('article', { class: 'ap-msg' + (done ? ' is-done' : '') },
+          h('div', { class: 'ap-msg-head' },
+            h('span', { class: 'ap-msg-who', text: m.name || m.username || 'Без имени' }),
+            h('span', { class: 'ap-msg-time', text: when(m.created_at) })),
+          h('p', { class: 'ap-msg-mail', text: [m.email, m.user_id ? 'id ' + m.user_id : ''].filter(Boolean).join(' · ') }));
+        var list = h('dl');
+        (m.items || []).forEach(function (item) {
+          list.append(h('dt', { text: item.question }), h('dd', { text: item.answer }));
+        });
+        var toggleDone = h('button', { type: 'button', class: 'ap-ghost' }, done ? 'Вернуть в работу' : 'Отметить обработанным');
+        toggleDone.addEventListener('click', function () {
+          toggleDone.disabled = true;
+          rpc('forms_support_mark', { p_id: m.id, p_done: !done }).then(renderInbox).catch(function () { toggleDone.disabled = false; });
+        });
+        card.append(list, h('div', { class: 'ap-msg-actions' }, toggleDone));
+        return card;
+      }));
+    }).catch(function (err) { supportView.replaceChildren(empty(errorText(err))); });
+  }
 
+  function renderSetup() {
+    var info = state.support;
+    supportView.replaceChildren(empty('Загрузка…'));
+    rpc('forms_live_my', {}).then(function (forms) {
+      var own = (forms || []).filter(function (f) { return f.kind === 'form'; });
+      var select = h('select', { class: 'ap-input', id: 'assistant-support-pick' }, h('option', { value: '' }, '— не закреплять —'));
+      own.forEach(function (f) {
+        var option = h('option', { value: f.id, text: f.title + (f.allow_anonymous ? ' (обратная связь)' : '') });
+        if (f.id === info.form_id) option.selected = true;
+        select.append(option);
+      });
+      var save = h('button', { type: 'button', class: 'ap-submit' }, 'Сохранить');
+      var result = h('p', { class: 'ap-result', role: 'status', 'aria-live': 'polite' });
+      save.addEventListener('click', function () {
+        save.disabled = true;
+        rpc('forms_support_set', { p_form: select.value || null }).then(function () {
+          info.form_id = select.value || null;
+          result.dataset.type = 'success';
+          result.textContent = select.value ? 'Форма закреплена: пользователи увидят её в разделе «Поддержка».' : 'Закрепление снято.';
+          save.disabled = false;
+        }).catch(function (err) {
+          result.dataset.type = 'error';
+          result.textContent = errorText(err);
+          save.disabled = false;
+        });
+      });
+      supportView.replaceChildren(
+        h('p', { class: 'ap-intro' }, 'Эта форма показывается всем пользователям в разделе «Поддержка». Имя и почту автора сервис добавляет сам. Подойдёт любая ваша анкета; создайте её на странице «Мои формы».'),
+        h('div', { class: 'ap-q' }, h('label', { for: 'assistant-support-pick' }, 'Форма поддержки'), select),
+        save, result);
+      if (!own.length) result.textContent = 'У вас пока нет анкет. Создайте анкету, затем вернитесь сюда.';
+    }).catch(function (err) { supportView.replaceChildren(empty(errorText(err))); });
+  }
+
+  /* ---------- запуск ---------- */
+
+  window.addEventListener('assistant:refresh', function () {
+    state.support = null;
+    state.supportSent = false;
+    refreshUser();
+    refreshBadge();
+  });
+
+  renderHello();
   refreshBadge();
+  refreshUser();
+
+  // переход по ссылке уведомления: /?assistant=support открывает окно сразу на нужном разделе
+  try {
+    var params = new URLSearchParams(window.location.search);
+    var wanted = params.get('assistant');
+    if (wanted && SECTIONS.indexOf(wanted) !== -1) {
+      params.delete('assistant');
+      var query = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+      window.setTimeout(function () { openPanel(wanted); }, 600);
+    }
+  } catch (e) { /* адрес не обязателен */ }
 })();

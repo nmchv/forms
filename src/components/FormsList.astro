@@ -1,4 +1,6 @@
 ---
+// Выбор типа формы. На широком экране вариант раскрывается при наведении или фокусе, на телефоне
+// это компактные строки. Каждый вариант целиком — ссылка, поэтому выбрать можно одним нажатием.
 const forms = [
   {
     title: 'Анкета ученика',
@@ -6,7 +8,7 @@ const forms = [
     tags: ['Результаты по участникам', 'Срок приёма ответов'],
     href: '/forms?kind=form',
     action: 'Создать анкету',
-    glyph: '<circle cx="24" cy="24" r="18"/><circle class="fill" cx="24" cy="24" r="8"/>',
+    glyph: '<circle pathLength="1" cx="24" cy="24" r="18"/><circle class="fill" cx="24" cy="24" r="8"/>',
   },
   {
     title: 'Тест по предмету',
@@ -14,7 +16,7 @@ const forms = [
     tags: ['Таймер на прохождение', 'Срок приёма ответов'],
     href: '/forms?kind=test',
     action: 'Создать тест',
-    glyph: '<rect x="7" y="7" width="34" height="34" rx="9"/><path d="m16 25 6 6 11-13"/>',
+    glyph: '<rect pathLength="1" x="7" y="7" width="34" height="34" rx="9"/><path pathLength="1" d="m16 25 6 6 11-13"/>',
   },
   {
     title: 'Опрос обратной связи',
@@ -22,7 +24,7 @@ const forms = [
     tags: [],
     href: '/forms?kind=form&anonymous=1',
     action: 'Создать опрос',
-    glyph: '<path d="M7 10h34v24H22l-9 7v-7H7z"/><path d="M16 19h16M16 26h10"/>',
+    glyph: '<path pathLength="1" d="M7 10h34v24H22l-9 7v-7H7z"/><path pathLength="1" d="M16 19h16M16 26h10"/>',
   },
 ];
 ---
@@ -31,21 +33,42 @@ const forms = [
     <div class="section-head" data-reveal>
       <span class="section-index">01</span>
       <h2 id="forms-title">Что вы хотите создать?</h2>
+      <p>Выберите подходящий вариант — форму можно создать в одно нажатие.</p>
     </div>
-    <div class="kinds">
+    <div class="picker" id="picker" data-reveal>
       {forms.map((f, i) => (
-        <div data-reveal style={`--d:${i * 80}ms`}>
-        <article class="kind">
-          <div class="kind-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></div>
-          <div class="kind-text">
-            <h3>{f.title}</h3>
-            <p>{f.desc}</p>
-            {f.tags.length > 0 && <ul>{f.tags.map((t) => <li>{t}</li>)}</ul>}
-          </div>
-          <div class="kind-action"><a href={f.href} class="kind-go">{f.action}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
-        </article>
-        </div>
+        <a class={`pick${i === 0 ? ' is-active' : ''}`} href={f.href}>
+          <span class="pick-index" aria-hidden="true">0{i + 1}</span>
+          <span class="pick-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></span>
+          <span class="pick-body">
+            <span class="pick-title">{f.title}</span>
+            <span class="pick-more">
+              <span class="pick-more-inner">
+                <span class="pick-desc">{f.desc}</span>
+                {f.tags.length > 0 && (
+                  <span class="pick-tags">{f.tags.map((t) => <span class="pick-tag">{t}</span>)}</span>
+                )}
+              </span>
+            </span>
+          </span>
+          <span class="pick-go">
+            <span class="pick-go-label">{f.action}</span>
+            <span class="pick-go-arrow" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </span>
+          </span>
+        </a>
       ))}
     </div>
   </div>
 </section>
+
+<script>
+  // Раскрывается вариант, на который навели мышь или перешли с клавиатуры; последний выбранный остаётся раскрытым.
+  const picks = Array.from(document.querySelectorAll<HTMLElement>('#picker .pick'));
+  const activate = (target: HTMLElement) => picks.forEach((pick) => pick.classList.toggle('is-active', pick === target));
+  for (const pick of picks) {
+    pick.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') activate(pick); });
+    pick.addEventListener('focus', () => activate(pick));
+  }
+</script>

@@ -6,6 +6,8 @@ interface Window {
     supabaseUrl: string;
     supabaseAnonKey: string;
     storageKey: string;
+    loginOrigin?: string;
     getAccessToken?: () => Promise<string | null>;
+    getUser?: () => Promise<{ name: string; role: string | null } | null>;
   };
 }

@@ -10,6 +10,7 @@ const clientConfig = {
   supabaseUrl: config.supabaseUrl,
   supabaseAnonKey: config.supabaseAnonKey,
   storageKey: config.authStorageKey,
+  loginOrigin: config.loginOrigin,
 };
 ---
 <script is:inline define:vars={{ canonicalOrigin: site.origin, aliases: [bare, 'www.' + bare], clientConfig }}>

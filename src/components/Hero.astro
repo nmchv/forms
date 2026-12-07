@@ -1,25 +1,110 @@
 ---
-import SampleSheet from './SampleSheet.astro';
+// Первый блок главной: живая анимация на фоне и персональное приветствие по имени из личного кабинета.
 ---
-<section class="home-top" aria-labelledby="hero-title">
-  <div class="container home-top-grid">
-    <div>
-      <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
-      <h1 id="hero-title" data-reveal style="--d:80ms">Анкеты и тесты <span>для ваших уроков</span></h1>
-      <p class="lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
-      <div data-reveal style="--d:280ms">
+<section class="home-top" id="home-top" data-greet="loading" aria-labelledby="hero-title">
+  <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
+  <div class="container home-top-inner">
+    <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
+    <h1 id="hero-title" data-reveal style="--d:80ms">
+      <span class="hero-greet hero-swap" id="hero-greet">Анкеты и тесты</span>
+      <span class="hero-sub hero-swap" id="hero-sub">для ваших уроков</span>
+    </h1>
+    <p class="lead hero-swap" id="hero-lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
+    <div data-reveal style="--d:280ms">
       <div id="auth-controls" class="auth-controls" data-state="loading">
         <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
         <a href="#forms" class="btn btn-ghost home-pick">Выбрать тип формы</a>
         <span id="user-role" class="user-role when-user"></span>
         <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
-        <a href="/forms?kind=form&anonymous=1" class="btn when-user">Создать форму обратной связи</a>
+        <a href="/forms?kind=form&anonymous=1" id="hero-create" class="btn when-user">Создать форму обратной связи</a>
         <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
       </div>
-      </div>
-    </div>
-    <div data-reveal style="--d:200ms">
-      <SampleSheet />
     </div>
   </div>
 </section>
+
+<script>
+  import { observeAuth, signOut, type AuthResult } from '../lib/auth';
+  import { initiateSSO } from '../lib/sso';
+  import { canCreateForms, roleLabel } from '../lib/roles';
+  import { el } from '../lib/dom';
+  import { startHeroArt } from '../lib/hero-art';
+
+  const root = document.getElementById('home-top') as HTMLElement;
+  const canvas = document.getElementById('hero-canvas') as HTMLCanvasElement;
+  const greet = document.getElementById('hero-greet') as HTMLElement;
+  const sub = document.getElementById('hero-sub') as HTMLElement;
+  const lead = document.getElementById('hero-lead') as HTMLElement;
+  const controls = document.getElementById('auth-controls') as HTMLElement;
+  const roleChip = document.getElementById('user-role') as HTMLElement;
+  const createLink = document.getElementById('hero-create') as HTMLElement;
+  const loginButton = document.getElementById('auth-btn');
+  const logoutButton = document.getElementById('logout-btn');
+
+  const GUEST = {
+    greet: greet.textContent ?? '',
+    sub: sub.textContent ?? '',
+    lead: lead.textContent ?? '',
+  };
+
+  startHeroArt(canvas, root);
+
+  function hello(): string {
+    const hour = new Date().getHours();
+    if (hour >= 23 || hour < 5) return 'Доброй ночи';
+    if (hour < 12) return 'Доброе утро';
+    if (hour < 18) return 'Добрый день';
+    return 'Добрый вечер';
+  }
+
+  /** Имя из личного кабинета; если оно не заполнено и осталась только почта, берём часть до «@». */
+  function shownName(displayName: string): string {
+    const name = displayName.trim();
+    if (!name || name === 'Пользователь') return '';
+    return name.includes('@') ? name.split('@')[0] : name;
+  }
+
+  function show(state: 'guest' | 'user', result?: AuthResult) {
+    root.dataset.greet = state;
+    controls.dataset.state = state;
+
+    if (state === 'guest' || !result?.user) {
+      greet.textContent = GUEST.greet;
+      sub.textContent = GUEST.sub;
+      lead.textContent = GUEST.lead;
+      return;
+    }
+
+    const user = result.user;
+    const name = shownName(user.display_name);
+    greet.replaceChildren(name ? `${hello()}, ` : hello(), ...(name ? [el('em', { class: 'hero-name' }, name)] : []));
+    roleChip.textContent = result.code === 'role_missing' ? 'Роль не назначена' : roleLabel(user.role);
+
+    if (canCreateForms(user.role)) {
+      sub.textContent = 'Что создаём сегодня?';
+      lead.textContent = 'Выберите тип формы ниже или загляните в «Мои формы»: там ответы и результаты.';
+      createLink.hidden = false;
+    } else {
+      sub.textContent = 'Рады видеть вас снова.';
+      lead.textContent = 'Анкеты и тесты открываются по короткой ссылке от учителя, например GEO7K2.';
+      createLink.hidden = true;
+    }
+  }
+
+  function render(result: AuthResult) {
+    if (result.status === 'error') {
+      // сбой сети не выход из аккаунта: оставляем то, что уже показано; при первой загрузке — нейтральный вид
+      if (root.dataset.greet === 'loading') show('guest');
+      return;
+    }
+    if (result.status === 'authenticated' && result.user) show('user', result);
+    else show('guest');
+  }
+
+  loginButton?.addEventListener('click', () => { void initiateSSO(); });
+  logoutButton?.addEventListener('click', () => { void signOut(); });
+
+  // если проверка сессии зависла, текст не должен оставаться скрытым
+  const fallback = window.setTimeout(() => { if (root.dataset.greet === 'loading') show('guest'); }, 2500);
+  observeAuth((result) => { window.clearTimeout(fallback); render(result); });
+</script>

@@ -7,8 +7,9 @@
  * до первой отрисовки и страница не «мигает».
  *
  * Выбор посетителя хранится в cookie на домене .nmchv.ru (общий для всех
- * поддоменов) и дублируется в localStorage. Пока выбора нет — тема
- * берётся из настроек системы (prefers-color-scheme).
+ * поддоменов) и дублируется в localStorage. Пока выбора нет — открывается
+ * тёмная тема (DEFAULT). Чтобы снова следовать настройкам системы
+ * (prefers-color-scheme), поставьте DEFAULT = 'system'.
  *
  * Кнопка — любой элемент с атрибутом data-theme-toggle. Обработчик
  * делегированный, поэтому работает и для кнопок, которые рисует JavaScript.
@@ -17,7 +18,7 @@
   'use strict';
 
   var KEY = 'nmchv-theme';
-  var DEFAULT = 'system';                // 'system' | 'dark' | 'light'
+  var DEFAULT = 'dark';                  // 'system' | 'dark' | 'light'
   var COLORS = { dark: '#08090b', light: '#f5f7fa' }; // для <meta name="theme-color">
   var LABELS = {
     ru: ['Включить светлую тему', 'Включить тёмную тему'],

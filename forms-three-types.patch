@@ -1,0 +1,1053 @@
+diff --git a/public/form-fallback.js b/public/form-fallback.js
+deleted file mode 100644
+index dbd3c94..0000000
+--- a/public/form-fallback.js
++++ /dev/null
+@@ -1,484 +0,0 @@
+-(function () {
+-  const script = document.currentScript;
+-  const SUPABASE_URL = script.dataset.url;
+-  const SUPABASE_KEY = script.dataset.key;
+-
+-  const ERRORS = {
+-    auth_required: 'Нужно войти в аккаунт.',
+-    forbidden: 'Создавать формы могут только учителя и суперадмины.',
+-    not_found: 'Форма не найдена или у вас нет к ней доступа.',
+-    closed: 'Приём ответов уже закрыт. Ответы не отправлены.',
+-    not_started: 'Прохождение не начато. Обновите страницу.',
+-    required_missing: 'Ответьте на все обязательные вопросы.',
+-    invalid_data: 'Проверьте заполнение формы: сервер не принял данные.',
+-    closes_in_past: 'Дата закрытия должна быть в будущем.',
+-  };
+-
+-  class LiveError extends Error {
+-    constructor(code, message) { super(message); this.code = code; }
+-  }
+-
+-  let supabase = null;
+-
+-  async function getSupabase() {
+-    if (!supabase) {
+-      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+-      supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+-    }
+-    return supabase;
+-  }
+-
+-  async function rpc(name, args = {}) {
+-    const client = await getSupabase();
+-    const { data, error } = await client.rpc(name, args);
+-    if (error) {
+-      if (error.code === 'PGRST202') {
+-        throw new LiveError('no_migration', 'База ещё не настроена: выполните supabase/migrations/002_forms_live.sql в Supabase.');
+-      }
+-      const known = ERRORS[error.message];
+-      throw new LiveError(known ? error.message : 'unknown', known ?? `Ошибка сервера: ${error.message}`);
+-    }
+-    return data;
+-  }
+-
+-  function formatDate(iso) {
+-    return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+-  }
+-
+-  function plural(n, one, few, many) {
+-    n = Math.abs(n) % 100;
+-    const n1 = n % 10;
+-    if (n1 === 1 && n !== 11) return one;
+-    if (n1 >= 2 && n1 <= 4 && (n < 10 || n >= 20)) return few;
+-    return many;
+-  }
+-
+-  function el(tag, props = {}, ...children) {
+-    const node = document.createElement(tag);
+-    for (const [k, v] of Object.entries(props)) {
+-      if (k === 'class') node.className = v;
+-      else if (k === 'hidden' && v) node.hidden = true;
+-      else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+-      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+-      else if (k === 'dataset') { for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = dv; }
+-      else node.setAttribute(k, v);
+-    }
+-    for (const child of children) {
+-      if (child === null || child === undefined) continue;
+-      if (typeof child === 'string' || typeof child === 'number') node.append(document.createTextNode(String(child)));
+-      else node.append(child);
+-    }
+-    return node;
+-  }
+-
+-  function $(id) { return document.getElementById(id); }
+-
+-  function show(root, ...nodes) {
+-    root.replaceChildren(...nodes);
+-    window.scrollTo({ top: 0 });
+-  }
+-
+-  function message(root, title, text, action) {
+-    const box = el('section', { class: 'fb-sheet fb-pv-head lv-message', tabindex: -1 },
+-      el('h1', {}, title), el('p', { class: 'fb-pv-text' }, text));
+-    if (action) box.append(el('div', { class: 'lv-actions' }, action));
+-    show(root, box);
+-    box.focus({ preventScroll: true });
+-  }
+-
+-  async function initiateSSO() {
+-    const loginUrl = new URL('https://www.login.nmchv.ru');
+-    loginUrl.searchParams.set('redirect', location.origin + location.pathname + location.search);
+-    location.href = loginUrl.toString();
+-  }
+-
+-  async function resolveFormId(slug) {
+-    try {
+-      const info = await rpc('forms_live_form_by_slug', { p_slug: slug });
+-      return info?.id ?? '';
+-    } catch { return ''; }
+-  }
+-
+-  async function run() {
+-    const match = location.pathname.match(/^\/form\/([^/]+)$/) || location.pathname.match(/^\/f\/([^/]+)$/);
+-    if (!match) return;
+-    const slug = match[1];
+-
+-    document.title = 'Анкета | Формы';
+-    const main = $('main');
+-    if (!main) return;
+-    const root = $('lv-root') || el('div', { id: 'lv-root', 'data-slug': slug });
+-    main.innerHTML = '<div class="fb lv"><div class="lv-list" id="lv-root" data-slug="' + slug + '"><div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div></div></div>';
+-    const lvRoot = $('lv-root');
+-
+-    let formId = '';
+-    let email = '';
+-    let anonymous = false;
+-    let stopActive = () => {};
+-
+-    const retry = (label = 'Попробовать ещё раз') => {
+-      const button = el('button', { type: 'button', class: 'btn' }, label);
+-      button.addEventListener('click', () => run());
+-      return button;
+-    };
+-
+-    async function askLogin() {
+-      const button = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
+-      button.addEventListener('click', () => initiateSSO());
+-      message(lvRoot, 'Войдите, чтобы ответить', 'Ответы принимаются только от пользователей nmchv. После входа вы вернётесь на эту страницу.', button);
+-    }
+-
+-    async function start(formId) {
+-      const client = await getSupabase();
+-      const { data: { session } } = await client.auth.getSession();
+-      if (session) {
+-        await load(formId);
+-        return;
+-      }
+-      try {
+-        const info = await rpc('forms_live_form_public', { p_form: formId });
+-        if (!info.allow_anonymous) {
+-          document.title = `${info.title} | Формы`;
+-          const btn = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
+-          btn.addEventListener('click', () => initiateSSO());
+-          return message(lvRoot, 'Требуется вход', `Форма «${info.title}» доступна только пользователям экосистемы. Войдите в аккаунт nmchv.`, btn);
+-        }
+-        anonymous = true;
+-        renderEmail(lvRoot, formId);
+-      } catch {
+-        message(lvRoot, 'Не удалось открыть', 'Форма не найдена.', retry());
+-      }
+-    }
+-
+-    function renderEmail(lvRoot, formId) {
+-      const input = el('input', {
+-        type: 'email', class: 'field-input', maxlength: 320,
+-        placeholder: 'your@email.com', 'aria-label': 'Ваш адрес электронной почты',
+-      });
+-      const hint = el('p', { class: 'fb-pv-text' },
+-        'Укажите свою почту — автор формы увидит, от кого пришли ответы. Регистрация не требуется.');
+-      const button = el('button', { type: 'button', class: 'btn' }, 'Продолжить');
+-      const alert = el('div', { class: 'fb-alert', role: 'alert', tabindex: -1, hidden: true });
+-
+-      function go() {
+-        const value = input.value.trim();
+-        if (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+-          alert.textContent = 'Укажите корректный адрес электронной почты.';
+-          alert.hidden = false;
+-          alert.focus({ preventScroll: true });
+-          return;
+-        }
+-        email = value;
+-        alert.hidden = true;
+-        button.disabled = true;
+-        button.textContent = 'Загружаем…';
+-        load(formId, true);
+-      }
+-
+-      button.addEventListener('click', go);
+-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+-
+-      show(
+-        lvRoot,
+-        el('header', { class: 'fb-sheet fb-pv-head' },
+-          el('p', { class: 'fb-pv-kind' }, 'Анкета обратной связи'),
+-          el('h1', {}, 'Представьтесь')),
+-        el('section', { class: 'fb-sheet' }, hint,
+-          el('label', { class: 'fb-label' }, el('span', { class: 'visually-hidden' }, 'Ваш адрес электронной почты'), input),
+-          el('div', { class: 'lv-actions' }, alert, button)));
+-    }
+-
+-    async function load(formId, start = false) {
+-      try {
+-        const state = anonymous
+-          ? await rpc('forms_live_state_anonymous', { p_form: formId, p_start: start })
+-          : await rpc('forms_live_state', { p_form: formId, p_start: start });
+-        document.title = `${state.title} | Формы`;
+-        const fb = lvRoot.closest('.fb');
+-        if (fb) fb.dataset.kind = state.kind;
+-        if (state.status === 'ready' && state.kind === 'form' && !start) return load(formId, true);
+-        render(lvRoot, state, formId);
+-      } catch (err) {
+-        fail(lvRoot, err);
+-      }
+-    }
+-
+-    function fail(lvRoot, err) {
+-      if (err instanceof LiveError && err.code === 'auth_required') {
+-        if (anonymous) return message(lvRoot, 'Доступ недоступен', 'Попробуйте открыть форму позже.');
+-        return askLogin();
+-      }
+-      message(lvRoot, 'Не получилось открыть', err?.message || String(err), retry());
+-    }
+-
+-    function render(lvRoot, state, formId) {
+-      if (state.status === 'closed') {
+-        message(lvRoot, 'Приём ответов закрыт', `«${state.title}» больше не принимает ответы${state.closes_at ? `: срок закончился ${formatDate(state.closes_at)}` : ''}.`);
+-      } else if (state.status === 'ready') {
+-        renderIntro(lvRoot, state, formId);
+-      } else if (state.status === 'active') {
+-        renderActive(lvRoot, state, formId);
+-      } else if (state.kind === 'test') {
+-        renderReview(lvRoot, state);
+-      } else {
+-        message(lvRoot, 'Ответ отправлен', `Спасибо! Ваши ответы на «${state.title}» переданы автору.`);
+-      }
+-    }
+-
+-    function renderIntro(lvRoot, state, formId) {
+-      const facts = el('ul', { class: 'lv-facts' }, el('li', {}, plural(state.question_count, 'вопрос', 'вопроса', 'вопросов')));
+-      facts.append(el('li', {}, state.time_limit_minutes
+-        ? `Время на прохождение: ${plural(state.time_limit_minutes, 'минута', 'минуты', 'минут')}. Таймер не останавливается, даже если закрыть страницу.`
+-        : 'Без таймера.'));
+-      if (state.closes_at) facts.append(el('li', {}, `Тест закроется ${formatDate(state.closes_at)}, даже если время на прохождение ещё не вышло.`));
+-      facts.append(el('li', {}, 'Попытка одна. После сдачи вы увидите результат и правильные ответы.'));
+-      const button = el('button', { type: 'button', class: 'btn' }, 'Начать тест');
+-      button.addEventListener('click', () => {
+-        button.disabled = true;
+-        load(formId, true);
+-      });
+-      show(lvRoot,
+-        el('header', { class: 'fb-sheet fb-pv-head' },
+-          el('p', { class: 'fb-pv-kind' }, state.kind === 'test' ? 'Тест' : 'Анкета'),
+-          el('h1', {}, state.title)),
+-        el('section', { class: 'fb-sheet' }, facts, el('div', { class: 'lv-actions' }, button)));
+-    }
+-
+-    function renderActive(lvRoot, state, formId) {
+-      const questions = state.questions ?? [];
+-      const answers = { ...(state.answers ?? {}) };
+-      const isTest = state.kind === 'test';
+-      const offset = new Date(state.server_now).getTime() - Date.now();
+-      const deadline = state.deadline ? new Date(state.deadline).getTime() : null;
+-      const left = () => (deadline === null ? Infinity : deadline - (Date.now() + offset));
+-
+-      let finished = false;
+-      let submitting = false;
+-      let dirty = false;
+-      let saveTimer = 0;
+-      let saving = Promise.resolve();
+-
+-      const clock = el('strong', { class: 'lv-clock' });
+-      const progress = el('span', {});
+-      const saved = el('span', { class: 'lv-saved', 'aria-live': 'polite' });
+-      const announce = el('span', { class: 'visually-hidden', role: 'status' });
+-      const bar = el('div', { class: 'lv-bar' }, clock, progress, saved, announce);
+-      const alert = el('div', { class: 'fb-alert', role: 'alert', tabindex: -1, hidden: true });
+-      const fields = el('fieldset', { class: 'fb-fields lv-fields' });
+-      const submit = el('button', { type: 'submit', class: 'btn' }, isTest ? 'Сдать тест' : 'Отправить ответы');
+-      const form = el('form', { novalidate: true, autocomplete: 'off' }, fields, el('div', { class: 'lv-actions' }, submit));
+-
+-      const countAnswered = () => {
+-        progress.textContent = `Отвечено: ${Object.keys(answers).length} из ${questions.length}`;
+-      };
+-
+-      function queueSave() {
+-        dirty = true;
+-        saved.textContent = '';
+-        clearTimeout(saveTimer);
+-        saveTimer = setTimeout(flush, 1200);
+-      }
+-      function flush() {
+-        clearTimeout(saveTimer);
+-        if (!dirty || finished || submitting || left() <= 0) return;
+-        dirty = false;
+-        const snapshot = { ...answers };
+-        saving = saving.then(async () => {
+-          if (finished || submitting) return;
+-          try {
+-            const ok = anonymous
+-              ? await rpc('forms_live_save_anonymous', { p_form: formId, p_answers: snapshot })
+-              : await rpc('forms_live_save', { p_form: formId, p_answers: snapshot });
+-            if (ok) saved.textContent = 'Ответы сохранены';
+-            else if (isTest) void send(true);
+-            else void load(formId);
+-          } catch {
+-            dirty = true;
+-            saved.textContent = 'Нет связи, ответы пока не сохранены';
+-            saveTimer = setTimeout(flush, 5000);
+-          }
+-        });
+-      }
+-
+-      function set(id, value) {
+-        if (value.length && (typeof value !== 'string' || value.trim())) answers[id] = value;
+-        else delete answers[id];
+-        fields.querySelector(`[data-id="${id}"]`)?.classList.remove('is-invalid');
+-        countAnswered();
+-        queueSave();
+-      }
+-
+-      questions.forEach((q, i) => {
+-        const legend = el('legend', {}, `${i + 1}. ${q.title}`);
+-        if (q.required) legend.append(el('span', { class: 'fb-pv-required' }, ' *', el('span', { class: 'visually-hidden' }, 'обязательный')));
+-        const box = el('fieldset', { class: 'fb-sheet fb-pv-question lv-question', 'data-id': q.id }, legend);
+-        if (q.description) box.append(el('p', { class: 'fb-pv-text' }, q.description));
+-        if (isTest && q.type !== 'long_text') box.append(el('p', { class: 'fb-pv-points' }, plural(q.points, 'балл', 'балла', 'баллов')));
+-        const current = answers[q.id];
+-        if (q.type === 'single_choice' || q.type === 'multiple_choice') {
+-          const type = q.type === 'single_choice' ? 'radio' : 'checkbox';
+-          for (const option of q.options) {
+-            const input = el('input', { type, name: q.id, value: option.id });
+-            input.checked = Array.isArray(current) && current.includes(option.id);
+-            input.addEventListener('change', () => {
+-              set(q.id, Array.from(box.querySelectorAll('input:checked')).map((n) => n.value));
+-            });
+-            box.append(el('label', { class: 'fb-pv-option' }, input, el('span', {}, option.text)));
+-          }
+-          if (type === 'radio' && !q.required) {
+-            const clear = el('button', { type: 'button', class: 'fb-link' }, 'Снять выбор');
+-            clear.addEventListener('click', () => {
+-              box.querySelectorAll('input').forEach((n) => { n.checked = false; });
+-              set(q.id, []);
+-            });
+-            box.append(clear);
+-          }
+-        } else {
+-          const input = q.type === 'long_text'
+-            ? el('textarea', { class: 'field-input', rows: 5, maxlength: 5000, 'aria-label': `Ответ на вопрос ${i + 1}`, placeholder: 'Ваш ответ' })
+-            : el('input', { type: 'text', class: 'field-input', maxlength: 5000, 'aria-label': `Ответ на вопрос ${i + 1}`, placeholder: 'Ваш ответ' });
+-          input.value = typeof current === 'string' ? current : '';
+-          input.addEventListener('input', () => set(q.id, input.value));
+-          box.append(input);
+-        }
+-        fields.append(box);
+-      });
+-
+-      function showAlert(text) {
+-        alert.textContent = text;
+-        alert.hidden = false;
+-        alert.focus({ preventScroll: true });
+-        alert.scrollIntoView({ block: 'center' });
+-      }
+-
+-      async function send(auto) {
+-        if (submitting || finished) return;
+-        submitting = true;
+-        clearTimeout(saveTimer);
+-        alert.hidden = true;
+-        fields.disabled = true;
+-        submit.disabled = true;
+-        submit.textContent = auto ? 'Время вышло, отправляем…' : 'Отправляем…';
+-        try {
+-          await saving;
+-          const next = anonymous
+-            ? await rpc('forms_live_submit_anonymous', { p_form: formId, p_email: email, p_answers: answers })
+-            : await rpc('forms_live_submit', { p_form: formId, p_answers: answers });
+-          finished = true;
+-          render(lvRoot, next, formId);
+-        } catch (err) {
+-          submitting = false;
+-          if (err instanceof LiveError && err.code === 'closed') {
+-            finished = true;
+-            message(lvRoot, 'Приём ответов закрыт', err.message);
+-            return;
+-          }
+-          if (err instanceof LiveError && err.code === 'auth_required') return askLogin();
+-          if (auto) {
+-            showAlert(`${err?.message || String(err)} Пробуем отправить ещё раз.`);
+-            saveTimer = setTimeout(() => void send(true), 3000);
+-            return;
+-          }
+-          fields.disabled = false;
+-          submit.disabled = false;
+-          submit.textContent = isTest ? 'Сдать тест' : 'Отправить ответы';
+-          showAlert(`${err?.message || String(err)}${err instanceof LiveError && err.code === 'required_missing' ? '' : ' Ответы остались на странице.'}`);
+-        }
+-      }
+-
+-      form.addEventListener('submit', (e) => {
+-        e.preventDefault();
+-        const missing = questions.filter((q) => q.required && !(q.id in answers));
+-        fields.querySelectorAll('.lv-question').forEach((box) => {
+-          box.classList.toggle('is-invalid', missing.some((q) => q.id === box.dataset.id));
+-        });
+-        if (missing.length) {
+-          showAlert(`Ответьте на обязательные вопросы. Осталось: ${missing.length}. Они выделены рамкой.`);
+-          return;
+-        }
+-        if (isTest) {
+-          const blank = questions.length - Object.keys(answers).length;
+-          if (!window.confirm(`Сдать тест?${blank ? ` Без ответа: ${blank}.` : ''} Изменить ответы потом будет нельзя.`)) return;
+-        }
+-        void send(false);
+-      });
+-
+-      const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+-      document.addEventListener('visibilitychange', onHide);
+-      show(lvRoot,
+-        el('header', { class: 'fb-sheet fb-pv-head' },
+-          el('p', { class: 'fb-pv-kind' }, state.kind === 'test' ? 'Тест' : 'Анкета'),
+-          el('h1', {}, state.title)),
+-        bar, alert, form);
+-      stopActive = () => {
+-        finished = true;
+-        clearInterval(tick);
+-        clearTimeout(saveTimer);
+-        document.removeEventListener('visibilitychange', onHide);
+-      };
+-      countAnswered();
+-      const tick = setInterval(() => {
+-        const ms = left();
+-        if (deadline === null) { clock.hidden = true; return; }
+-        const total = Math.max(0, Math.ceil(ms / 1000));
+-        if (total > 86400) {
+-          clock.textContent = `До ${formatDate(state.deadline)}`;
+-        } else {
+-          const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+-          const two = (n) => String(n).padStart(2, '0');
+-          clock.textContent = `Осталось ${h ? `${h}:` : ''}${two(m)}:${two(s)}`;
+-        }
+-        bar.classList.toggle('is-urgent', total <= 60);
+-        if (ms <= -1000) {
+-          clearInterval(tick);
+-          if (isTest) void send(true);
+-          else { finished = true; void load(formId); }
+-        }
+-      }, 500);
+-    }
+-
+-    function renderReview(lvRoot, state) {
+-      const score = el('section', { class: 'fb-sheet fb-pv-head lv-score', tabindex: -1 },
+-        el('p', {}, 'Ваш результат'),
+-        el('p', { class: 'lv-score-value' }, state.max_score
+-          ? `${state.score} из ${state.max_score} ${state.max_score % 10 === 1 && state.max_score % 100 !== 11 ? 'балла' : 'баллов'}`
+-          : 'Без автоматической оценки'));
+-      if (state.timed_out) score.append(el('p', { class: 'fb-pv-text' }, 'Тест сдан автоматически: время вышло.'));
+-      show(lvRoot, score, ...(state.review ?? []).map((q, i) => {
+-        const verdict = q.is_correct === null ? 'Проверит автор' : q.is_correct ? 'Верно' : q.answer === null ? 'Нет ответа' : 'Неверно';
+-        const tone = q.is_correct === null ? '' : q.is_correct ? ' is-right' : ' is-wrong';
+-        const box = el('article', { class: `fb-sheet lv-review${tone}` },
+-          el('p', { class: 'lv-verdict' }, verdict),
+-          el('h2', {}, `${i + 1}. ${q.title}`));
+-        if (q.description) box.append(el('p', { class: 'fb-pv-text' }, q.description));
+-        if (q.options.length) {
+-          const picked = Array.isArray(q.answer) ? q.answer : [];
+-          box.append(el('ul', { class: 'lv-options' }, ...q.options.map((o) => {
+-            const right = !!q.correct?.includes(o.id);
+-            const mine = picked.includes(o.id);
+-            const tags = [mine ? 'ваш ответ' : '', right ? 'правильный' : ''].filter(Boolean).join(', ');
+-            const row = el('li', { class: right ? 'is-right' : mine ? 'is-wrong' : '' }, el('span', {}, o.text));
+-            if (tags) row.append(el('small', {}, tags));
+-            return row;
+-          })));
+-        } else {
+-          box.append(el('p', { class: 'lv-answer' }, el('small', {}, 'Ваш ответ'), typeof q.answer === 'string' ? q.answer : 'Нет ответа'));
+-          if (q.correct?.length) box.append(el('p', { class: 'lv-answer is-right' }, el('small', {}, 'Правильный ответ'), q.correct.join(' / ')));
+-        }
+-        return box;
+-      }));
+-    }
+-
+-    const targetSlug = slug;
+-    if (targetSlug) {
+-      formId = await resolveFormId(targetSlug);
+-      if (!formId) {
+-        message(lvRoot, 'Не удалось открыть', 'Форма не найдена.', retry());
+-        return;
+-      }
+-    }
+-    await start(formId);
+-  }
+-
+-  run().catch(() => {});
+-})();
+\ No newline at end of file
+diff --git a/src/components/Footer.astro b/src/components/Footer.astro
+index 037b86a..cba6f8e 100644
+--- a/src/components/Footer.astro
++++ b/src/components/Footer.astro
+@@ -19,6 +19,7 @@ const ecosystem = [
+         <ul class="footer-links">
+           <li><a href="/forms?kind=form">Создать анкету</a></li>
+           <li><a href="/forms?kind=test">Создать тест</a></li>
++          <li><a href="/forms?kind=form&amp;anonymous=1">Создать форму обратной связи</a></li>
+           <li><a href="/my">Мои формы</a></li>
+           <li><a href="/cabinet">Личный кабинет</a></li>
+           <li><a href="/login">Вход</a></li>
+diff --git a/src/components/Hero.astro b/src/components/Hero.astro
+index dcbdc2d..f620d95 100644
+--- a/src/components/Hero.astro
++++ b/src/components/Hero.astro
+@@ -13,7 +13,7 @@ import SampleSheet from './SampleSheet.astro';
+         <a href="#forms" class="btn btn-ghost home-pick">Выбрать тип формы</a>
+         <span id="user-role" class="user-role when-user"></span>
+         <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
+-        <a href="/forms?kind=form" class="btn when-user">Создать форму обратной связи</a>
++        <a href="/forms?kind=form&anonymous=1" class="btn when-user">Создать форму обратной связи</a>
+         <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
+       </div>
+       </div>
+diff --git a/src/lib/form-builder.ts b/src/lib/form-builder.ts
+index 6e853f3..b6faa50 100644
+--- a/src/lib/form-builder.ts
++++ b/src/lib/form-builder.ts
+@@ -75,12 +75,16 @@ function icon(path: string) {
+ export function initFormBuilder() {
+   const kind: Kind = new URLSearchParams(location.search).get('kind') === 'test' ? 'test' : 'form';
+   const isTest = kind === 'test';
+-  const allowAnonymous = new URLSearchParams(location.search).get('anonymous') === '1';
+-  const heading = isTest ? 'Новый тест' : 'Новая анкета';
++  // Три вида: анкета и тест — только для пользователей экосистемы; обратная связь — без регистрации, по почте.
++  const isFeedback = !isTest && new URLSearchParams(location.search).get('anonymous') === '1';
++  const variant = isTest ? 'test' : isFeedback ? 'feedback' : 'form';
++  const kindLabel = isTest ? 'Тест' : isFeedback ? 'Обратная связь' : 'Анкета';
++  const heading = isTest ? 'Новый тест' : isFeedback ? 'Новая форма обратной связи' : 'Новая анкета';
+   document.title = `${heading} | Формы`;
+   document.querySelector<HTMLElement>('.fb')!.dataset.kind = kind;
+   document.querySelectorAll('[data-heading]').forEach((node) => { node.textContent = heading; });
+-  $('fb-title').setAttribute('placeholder', isTest ? 'Название теста' : 'Название анкеты');
++  $('fb-title').setAttribute('placeholder', isTest ? 'Название теста' : isFeedback ? 'Название формы' : 'Название анкеты');
++  $('fb-anonymous-row').hidden = !isFeedback;
+   $('fb-limit-row').hidden = !isTest;
+ 
+   const gate = $('fb-gate');
+@@ -107,7 +111,6 @@ export function initFormBuilder() {
+ 
+   let userId = '';
+   let draft = emptyDraft();
+-  draft.allowAnonymous = allowAnonymous;
+   let saving = false;
+   let showErrors = false;
+   let persistTimer = 0;
+@@ -115,7 +118,7 @@ export function initFormBuilder() {
+   let undo: (() => void) | null = null;
+ 
+   /* ---------- Черновик в браузере ---------- */
+-  const storageKey = () => `forms-builder-draft:${kind}:${userId}`;
++  const storageKey = () => `forms-builder-draft:${variant}:${userId}`;
+   const hasContent = () => !!(draft.title.trim() || draft.description.trim() || draft.questions.length || draft.closes || draft.timed);
+ 
+   function persist() {
+@@ -497,13 +500,6 @@ export function initFormBuilder() {
+     $('fb-closes-field').hidden = !draft.closes;
+     $('fb-minutes-field').hidden = !draft.timed;
+     closesInput.min = toLocalInput(new Date());
+-    const anonRow = $('fb-anonymous-row');
+-    const anonInput = $<HTMLInputElement>('fb-anonymous');
+-    if (anonRow) {
+-      anonRow.hidden = isTest;
+-      anonInput.checked = draft.allowAnonymous;
+-      anonInput.addEventListener('change', () => { draft.allowAnonymous = anonInput.checked; changed(); });
+-    }
+   }
+ 
+   function renderAll() {
+@@ -517,7 +513,7 @@ export function initFormBuilder() {
+ 
+   function renderPreview() {
+     const head = el('header', { class: 'fb-sheet fb-pv-head' },
+-      el('p', { class: 'fb-pv-kind' }, isTest ? 'Тест' : 'Анкета'),
++      el('p', { class: 'fb-pv-kind' }, kindLabel),
+       el('h2', {}, draft.title.trim() || 'Без названия'),
+     );
+     if (draft.description.trim()) head.append(el('p', { class: 'fb-pv-text' }, draft.description.trim()));
+@@ -583,7 +579,7 @@ export function initFormBuilder() {
+   function payload() {
+     return {
+       kind,
+-      allow_anonymous: isTest ? false : draft.allowAnonymous,
++      allow_anonymous: isFeedback,
+       request_id: draft.requestId,
+       title: draft.title.trim(),
+       description: draft.description.trim(),
+diff --git a/src/lib/manage.ts b/src/lib/manage.ts
+index 99696e6..4b8b7df 100644
+--- a/src/lib/manage.ts
++++ b/src/lib/manage.ts
+@@ -4,7 +4,7 @@ import { initiateSSO } from './sso';
+ import { closingControl, copyButton, formLink, formatDate, resultsLink, rpc, LiveError, type Answer, type Kind, type LiveQuestion } from './live';
+ 
+ interface MyForm {
+-  id: string; slug: string; title: string; kind: Kind; created_at: string;
++  id: string; slug: string; title: string; kind: Kind; created_at: string; allow_anonymous?: boolean;
+   closes_at: string | null; time_limit_minutes: number | null; is_closed: boolean; responses: number;
+ }
+ interface Response {
+@@ -18,7 +18,7 @@ interface Results {
+   responses: Response[];
+ }
+ 
+-const kindName = (k: Kind) => (k === 'test' ? 'Тест' : 'Анкета');
++const kindName = (k: Kind, feedback = false) => (k === 'test' ? 'Тест' : feedback ? 'Обратная связь' : 'Анкета');
+ const answersCount = (n: number) => plural(n, 'ответ', 'ответа', 'ответов');
+ 
+ function showError(root: HTMLElement, err: any, reload: () => void) {
+@@ -47,7 +47,7 @@ export function initMyForms() {
+         return;
+       }
+       root.replaceChildren(...forms.map((f) => {
+-        const facts = [kindName(f.kind), `создана ${formatDate(f.created_at)}`];
++        const facts = [kindName(f.kind, f.allow_anonymous), `создана ${formatDate(f.created_at)}`];
+         if (f.time_limit_minutes) facts.push(`таймер ${f.time_limit_minutes} мин`);
+         return el('article', { class: 'fb-sheet lv-card', 'data-kind': f.kind },
+           el('h2', {}, f.title),
+diff --git a/src/lib/take.ts b/src/lib/take.ts
+index 07507f3..e52dd21 100644
+--- a/src/lib/take.ts
++++ b/src/lib/take.ts
+@@ -41,6 +41,30 @@ export async function initTake(slug?: string) {
+   let stopActive = () => {};
+   let email = '';
+   let anonymous = false;
++  let feedback = false;
++
++  function randomUuid(): string {
++    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
++    const b = crypto.getRandomValues(new Uint8Array(16));
++    b[6] = (b[6] & 0x0f) | 0x40;
++    b[8] = (b[8] & 0x3f) | 0x80;
++    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
++    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
++  }
++
++  /** Случайный идентификатор анонимного посетителя: у каждого браузера своя попытка. */
++  const memoryTokens: Record<string, string> = {};
++  function anonToken(id: string): string {
++    const key = `forms-anon:${id}`;
++    try {
++      const saved = localStorage.getItem(key);
++      if (saved) return saved;
++    } catch { /* хранилище недоступно */ }
++    const token = memoryTokens[id] ?? randomUuid();
++    memoryTokens[id] = token;
++    try { localStorage.setItem(key, token); } catch { /* хранилище недоступно */ }
++    return token;
++  }
+ 
+   function show(...nodes: Node[]) {
+     stopActive();
+@@ -136,7 +160,7 @@ export async function initTake(slug?: string) {
+ 
+     show(
+       el('header', { class: 'fb-sheet fb-pv-head' },
+-        el('p', { class: 'fb-pv-kind' }, 'Анкета обратной связи'),
++        el('p', { class: 'fb-pv-kind' }, 'Обратная связь'),
+         el('h1', {}, 'Представьтесь')),
+       el('section', { class: 'fb-sheet' }, hint,
+         el('label', { class: 'fb-label' }, el('span', { class: 'visually-hidden' }, 'Ваш адрес электронной почты'), input),
+@@ -145,7 +169,7 @@ export async function initTake(slug?: string) {
+ 
+   function header(state: State, level: 'h1' | 'h2' = 'h1') {
+     const box = el('header', { class: 'fb-sheet fb-pv-head' },
+-      el('p', { class: 'fb-pv-kind' }, state.kind === 'test' ? 'Тест' : 'Анкета'),
++      el('p', { class: 'fb-pv-kind' }, state.kind === 'test' ? 'Тест' : feedback ? 'Обратная связь' : 'Анкета'),
+       el(level, {}, state.title));
+     if (state.description) box.append(el('p', { class: 'fb-pv-text' }, state.description));
+     return box;
+@@ -154,7 +178,7 @@ export async function initTake(slug?: string) {
+   async function load(formId: string, start = false) {
+     try {
+       const state = anonymous
+-        ? await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_start: start })
++        ? await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_token: anonToken(formId), p_start: start })
+         : await rpc<State>('forms_live_state', { p_form: formId, p_start: start });
+       document.title = `${state.title} | Формы`;
+       root.closest<HTMLElement>('.fb')!.dataset.kind = state.kind;
+@@ -168,8 +192,12 @@ export async function initTake(slug?: string) {
+   function render(state: State) {
+     if (state.status === 'closed') {
+       message('Приём ответов закрыт', `«${state.title}» больше не принимает ответы${state.closes_at ? `: срок закончился ${formatDate(state.closes_at)}` : ''}.`);
+-    } else if (state.status === 'ready') {
++    } else if (state.status === 'ready' && state.kind === 'test') {
+       renderIntro(state);
++    } else if (state.status === 'ready') {
++      const button = el('button', { type: 'button', class: 'btn' }, 'Заполнить форму');
++      button.addEventListener('click', () => { button.disabled = true; void load(formId, true); });
++      show(header(state), el('section', { class: 'fb-sheet' }, el('div', { class: 'lv-actions' }, button)));
+     } else if (state.status === 'active') {
+       renderActive(state);
+     } else if (state.kind === 'test') {
+@@ -238,7 +266,7 @@ export async function initTake(slug?: string) {
+         if (finished || submitting) return;
+         try {
+           const ok = anonymous
+-            ? await rpc<boolean>('forms_live_save_anonymous', { p_form: formId, p_answers: snapshot })
++            ? await rpc<boolean>('forms_live_save_anonymous', { p_form: formId, p_token: anonToken(formId), p_answers: snapshot })
+             : await rpc<boolean>('forms_live_save', { p_form: formId, p_answers: snapshot });
+           if (ok) saved.textContent = 'Ответы сохранены';
+           else if (isTest) void send(true);
+@@ -313,7 +341,7 @@ export async function initTake(slug?: string) {
+       try {
+         await saving;
+         const next = anonymous
+-          ? await rpc<State>('forms_live_submit_anonymous', { p_form: formId, p_email: email, p_answers: answers })
++          ? await rpc<State>('forms_live_submit_anonymous', { p_form: formId, p_token: anonToken(formId), p_email: email, p_answers: answers })
+           : await rpc<State>('forms_live_submit', { p_form: formId, p_answers: answers });
+         finished = true;
+         render(next);
+@@ -432,23 +460,35 @@ export async function initTake(slug?: string) {
+ 
+   async function start(formId: string) {
+     const { data: { session } } = await supabase.auth.getSession();
++    let info: { kind: Kind; allow_anonymous: boolean; title: string } | null = null;
++    try {
++      info = await rpc<{ kind: Kind; allow_anonymous: boolean; title: string }>('forms_live_form_public', { p_form: formId });
++    } catch { /* ниже покажем ошибку, если без неё не обойтись */ }
++    feedback = !!info && info.kind === 'form' && info.allow_anonymous;
+     if (session) {
+       await load(formId);
+       return;
+     }
+-    // Нет сессии: проверяем, разрешен ли анонимный доступ к этой форме.
++    // Нет сессии: анонимно можно заполнять только формы обратной связи.
+     try {
+-      const info = await rpc<{ kind: Kind; allow_anonymous: boolean; title: string }>('forms_live_form_public', { p_form: formId });
+-      if (!info.allow_anonymous) {
++      if (!info) throw new Error('not_found');
++      if (!feedback) {
+         document.title = `${info.title} | Формы`;
+         const btn = el('button', { type: 'button', class: 'btn' }, 'Войти через nmchv');
+         btn.addEventListener('click', () => initiateSSO());
+         return message('Требуется вход', `Форма «${info.title}» доступна только пользователям экосистемы. Войдите в аккаунт nmchv.`, btn);
+       }
+       anonymous = true;
++      // Этот браузер уже отправил ответ — не просим почту повторно.
++      const state = await rpc<State>('forms_live_state_anonymous', { p_form: formId, p_token: anonToken(formId), p_start: false });
++      if (state.status === 'submitted' || state.status === 'closed') {
++        document.title = `${state.title} | Формы`;
++        return render(state);
++      }
+       renderEmail();
+-    } catch {
+-      message('Не удалось открыть', 'Форма не найдена.', retry());
++    } catch (err) {
++      if (!info) return message('Не удалось открыть', 'Форма не найдена.', retry());
++      fail(err);
+     }
+   }
+ 
+diff --git a/src/pages/404.astro b/src/pages/404.astro
+index 422294e..6dd077d 100644
+--- a/src/pages/404.astro
++++ b/src/pages/404.astro
+@@ -2,9 +2,6 @@
+ import Layout from '../layouts/Base.astro';
+ import '../styles/builder.css';
+ import '../styles/live.css';
+-
+-const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+-const supabaseKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+ ---
+ <Layout title="Не найдено | Формы">
+   <div class="page page-split">
+@@ -21,6 +18,16 @@ const supabaseKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+ 
+   <!-- GitHub Pages отдаёт 404.html для любого неизвестного пути. Если это ссылка на форму
+      (/form/<slug> или /f/<slug>), которая ещё не была prerendered при сборке, открываем её
+-     прямо здесь — данные загружаются из Supabase на клиенте, URL в браузере не меняется. -->
+-  <script is:inline src="/form-fallback.js" data-url={supabaseUrl} data-key={supabaseKey}></script>
++     прямо здесь тем же кодом, что и обычная страница формы (src/lib/take.ts). URL не меняется. -->
++  <script>
++    import { initTake } from '../lib/take';
++
++    const match = location.pathname.match(/^\/(?:form|f)\/([A-Za-z0-9_-]+)\/?$/);
++    const main = document.getElementById('main');
++    if (match && main) {
++      document.title = 'Анкета | Формы';
++      main.innerHTML = '<div class="fb lv"><div class="lv-list" id="lv-root"><div class="loading-row"><span class="spinner" aria-hidden="true"></span><p>Загружаем…</p></div></div></div>';
++      void initTake(match[1]).catch(() => { /* ошибка показана внутри initTake */ });
++    }
++  </script>
+ </Layout>
+diff --git a/src/pages/cabinet.astro b/src/pages/cabinet.astro
+index d3ddf2c..cda81d7 100644
+--- a/src/pages/cabinet.astro
++++ b/src/pages/cabinet.astro
+@@ -35,6 +35,7 @@ import Layout from '../layouts/Base.astro';
+         <div class="auth-actions" style="margin-top:24px">
+           <a href="/forms?kind=form" class="btn btn-sm">Создать анкету</a>
+           <a href="/forms?kind=test" class="btn btn-sm">Создать тест</a>
++          <a href="/forms?kind=form&amp;anonymous=1" class="btn btn-sm">Создать форму обратной связи</a>
+         </div>
+       </div>
+ 
+diff --git a/src/pages/forms.astro b/src/pages/forms.astro
+index 051ce17..9912493 100644
+--- a/src/pages/forms.astro
++++ b/src/pages/forms.astro
+@@ -73,8 +73,7 @@ import '../styles/builder.css';
+                 </div>
+ 
+                 <div id="fb-anonymous-row" hidden>
+-                  <label class="fb-toggle"><input type="checkbox" role="switch" id="fb-anonymous" /><span>Разрешить анонимные ответы</span></label>
+-                  <p class="fb-hint">Любой пользователь сможет заполнить форму, указав свою электронную почту. Регистрация не требуется.</p>
++                  <p class="fb-hint">Форму обратной связи можно заполнить без регистрации: участник указывает только электронную почту.</p>
+                 </div>
+               </section>
+ 
+diff --git a/src/pages/my.astro b/src/pages/my.astro
+index f093800..5b722e0 100644
+--- a/src/pages/my.astro
++++ b/src/pages/my.astro
+@@ -10,6 +10,7 @@ import '../styles/live.css';
+       <div class="lv-actions">
+         <a href="/forms?kind=form" class="btn btn-sm">Создать анкету</a>
+         <a href="/forms?kind=test" class="btn btn-sm">Создать тест</a>
++        <a href="/forms?kind=form&amp;anonymous=1" class="btn btn-sm">Создать форму обратной связи</a>
+       </div>
+     </div>
+     <div class="lv-list" id="lv-root">
+diff --git a/supabase/migrations/009_feedback_anonymous.sql b/supabase/migrations/009_feedback_anonymous.sql
+index 1b2ff9b..9f490e1 100644
+--- a/supabase/migrations/009_feedback_anonymous.sql
++++ b/supabase/migrations/009_feedback_anonymous.sql
+@@ -8,9 +8,10 @@ ALTER TABLE public.forms_live_attempts
+ 
+ ALTER TABLE public.forms_live_attempts
+   DROP CONSTRAINT IF EXISTS forms_live_attempts_form_id_user_id_key;
+-ALTER TABLE public.forms_live_attempts
+-  ADD CONSTRAINT forms_live_attempts_one_per_user
+-    UNIQUE (form_id, user_id) WHERE user_id IS NOT NULL;
++-- Одна попытка на пользователя. Обычный (не частичный) уникальный индекс: строки анонимов с user_id NULL
++-- между собой не конфликтуют, а ON CONFLICT (form_id, user_id) в forms_live_state продолжает работать.
++CREATE UNIQUE INDEX IF NOT EXISTS forms_live_attempts_one_per_user
++  ON public.forms_live_attempts (form_id, user_id);
+ 
+ -- Состояние формы для анонима (без входа в аккаунт).
+ CREATE OR REPLACE FUNCTION public.forms_live_state_anonymous(p_form uuid, p_start boolean DEFAULT false)
+diff --git a/supabase/migrations/014_fix_form_public_definer.sql b/supabase/migrations/014_fix_form_public_definer.sql
+new file mode 100644
+index 0000000..9102968
+--- /dev/null
++++ b/supabase/migrations/014_fix_form_public_definer.sql
+@@ -0,0 +1,19 @@
++-- forms_live_form_public вызывается без входа (роль anon), но была объявлена без SECURITY DEFINER.
++-- У anon отозваны права на forms_live_settings (002) и forms_forms (012), поэтому функция
++-- падала с "permission denied" (PostgREST отвечал 401), и любая форма показывалась как «не найдена».
++CREATE OR REPLACE FUNCTION public.forms_live_form_public(p_form uuid)
++RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
++  SELECT jsonb_build_object(
++    'kind', s.kind,
++    'allow_anonymous', s.allow_anonymous,
++    'title', f.title
++  )
++  FROM forms_live_settings s
++  JOIN forms_forms f ON f.id = p_form
++  WHERE s.form_id = p_form;
++$$;
++
++REVOKE ALL ON FUNCTION public.forms_live_form_public(uuid) FROM PUBLIC;
++GRANT EXECUTE ON FUNCTION public.forms_live_form_public(uuid) TO anon, authenticated;
++
++NOTIFY pgrst, 'reload schema';
+diff --git a/supabase/migrations/015_feedback_anonymous_token.sql b/supabase/migrations/015_feedback_anonymous_token.sql
+new file mode 100644
+index 0000000..9c36f92
+--- /dev/null
++++ b/supabase/migrations/015_feedback_anonymous_token.sql
+@@ -0,0 +1,178 @@
++-- Три вида форм:
++--   анкета           — kind = 'form', allow_anonymous = false — только для пользователей экосистемы;
++--   тест             — kind = 'test'                          — только для пользователей экосистемы;
++--   обратная связь   — kind = 'form', allow_anonymous = true  — без регистрации, по электронной почте.
++--
++-- Исправления анонимного прохождения:
++--  1) Раньше все анонимы одной формы делили одну незавершённую попытку (user_id IS NULL AND email IS NULL),
++--     поэтому ответы разных людей смешивались. Теперь у каждого посетителя свой случайный токен,
++--     который браузер хранит у себя; попытка ищется по (form_id, anon_token).
++--  2) После отправки состояние искало попытку с email IS NULL AND submitted_at IS NULL, не находило её
++--     и возвращало status = 'ready' — сайт показывал экран «Начать тест». Теперь возвращается 'submitted'.
++--  3) Анонимные функции не проверяли тип формы: через API можно было анонимно пройти тест или анкету.
++--     Теперь они работают только для форм обратной связи (kind = 'form' AND allow_anonymous).
++
++ALTER TABLE public.forms_live_attempts
++  ALTER COLUMN user_id DROP NOT NULL,
++  ADD COLUMN IF NOT EXISTS email text,
++  ADD COLUMN IF NOT EXISTS anon_token uuid;
++
++-- «Одна попытка на пользователя»: в 009 ограничение было записано с синтаксической ошибкой.
++-- Нужен обычный уникальный индекс (form_id, user_id): с ним работает ON CONFLICT в forms_live_state,
++-- а строки анонимов (user_id NULL) друг другу не мешают. Частичный индекс для ON CONFLICT не подходит.
++DO $$
++DECLARE has_full boolean;
++BEGIN
++  SELECT EXISTS (
++    SELECT 1 FROM pg_index i
++    WHERE i.indrelid = 'public.forms_live_attempts'::regclass AND i.indisunique AND i.indpred IS NULL
++      AND i.indkey::int2[] = ARRAY[
++        (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.forms_live_attempts'::regclass AND attname = 'form_id'),
++        (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.forms_live_attempts'::regclass AND attname = 'user_id')]::int2[]
++  ) INTO has_full;
++  IF has_full THEN RETURN; END IF;
++
++  IF EXISTS (
++    SELECT 1 FROM public.forms_live_attempts WHERE user_id IS NOT NULL
++    GROUP BY form_id, user_id HAVING count(*) > 1
++  ) THEN
++    RAISE WARNING 'У некоторых пользователей несколько попыток одной формы — индекс не создан, проверьте forms_live_attempts';
++    RETURN;
++  END IF;
++  DROP INDEX IF EXISTS public.forms_live_attempts_one_per_user;
++  CREATE UNIQUE INDEX forms_live_attempts_one_per_user ON public.forms_live_attempts (form_id, user_id);
++END $$;
++
++CREATE UNIQUE INDEX IF NOT EXISTS forms_live_attempts_anon_token_uidx
++  ON public.forms_live_attempts (form_id, anon_token) WHERE anon_token IS NOT NULL;
++
++DROP FUNCTION IF EXISTS public.forms_live_state_anonymous(uuid, boolean);
++DROP FUNCTION IF EXISTS public.forms_live_save_anonymous(uuid, jsonb);
++DROP FUNCTION IF EXISTS public.forms_live_submit_anonymous(uuid, text, jsonb);
++
++-- Проверка, что форму можно заполнять без входа.
++CREATE OR REPLACE FUNCTION public.forms_live__require_feedback(p_form uuid)
++RETURNS public.forms_live_settings LANGUAGE plpgsql STABLE SET search_path = public, pg_temp AS $$
++DECLARE s forms_live_settings;
++BEGIN
++  SELECT * INTO s FROM forms_live_settings WHERE form_id = p_form;
++  IF NOT FOUND THEN RAISE EXCEPTION 'not_found'; END IF;
++  IF s.kind <> 'form' OR NOT s.allow_anonymous THEN RAISE EXCEPTION 'auth_required'; END IF;
++  RETURN s;
++END $$;
++
++CREATE OR REPLACE FUNCTION public.forms_live_state_anonymous(p_form uuid, p_token uuid, p_start boolean DEFAULT false)
++RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE
++  s forms_live_settings := forms_live__require_feedback(p_form);
++  f record; a forms_live_attempts; is_closed boolean; result jsonb;
++BEGIN
++  IF p_token IS NULL THEN RAISE EXCEPTION 'invalid_data'; END IF;
++  SELECT title, description INTO f FROM forms_forms WHERE id = p_form;
++  is_closed := s.closes_at IS NOT NULL AND now() >= s.closes_at;
++
++  IF p_start AND NOT is_closed THEN
++    INSERT INTO forms_live_attempts (form_id, user_id, anon_token, started_at)
++    VALUES (p_form, NULL, p_token, now())
++    ON CONFLICT DO NOTHING;
++  END IF;
++
++  SELECT * INTO a FROM forms_live_attempts WHERE form_id = p_form AND anon_token = p_token;
++
++  result := jsonb_build_object(
++    'title', f.title, 'description', f.description, 'kind', s.kind, 'allow_anonymous', true,
++    'closes_at', s.closes_at, 'time_limit_minutes', NULL, 'server_now', now(),
++    'question_count', (SELECT count(*) FROM forms_questions WHERE form_id = p_form));
++
++  IF a.submitted_at IS NOT NULL THEN
++    RETURN result || jsonb_build_object('status', 'submitted', 'submitted_at', a.submitted_at,
++      'timed_out', false, 'score', NULL, 'max_score', NULL, 'review', NULL);
++  END IF;
++  IF is_closed THEN RETURN result || jsonb_build_object('status', 'closed'); END IF;
++  IF a.id IS NULL THEN RETURN result || jsonb_build_object('status', 'ready'); END IF;
++
++  RETURN result || jsonb_build_object('status', 'active',
++    'deadline', s.closes_at, 'answers', a.answers, 'questions', forms_live__questions(p_form));
++END $$;
++
++CREATE OR REPLACE FUNCTION public.forms_live_save_anonymous(p_form uuid, p_token uuid, p_answers jsonb)
++RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE s forms_live_settings := forms_live__require_feedback(p_form);
++BEGIN
++  IF s.closes_at IS NOT NULL AND now() >= s.closes_at THEN RETURN false; END IF;
++  UPDATE forms_live_attempts SET answers = forms_live__clean(p_form, p_answers)
++  WHERE form_id = p_form AND anon_token = p_token AND submitted_at IS NULL;
++  RETURN FOUND;
++END $$;
++
++CREATE OR REPLACE FUNCTION public.forms_live_submit_anonymous(p_form uuid, p_token uuid, p_email text, p_answers jsonb)
++RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE
++  s forms_live_settings := forms_live__require_feedback(p_form);
++  a forms_live_attempts; cleaned jsonb; v_email text := lower(btrim(coalesce(p_email, '')));
++BEGIN
++  IF p_token IS NULL OR length(v_email) > 320 OR v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN
++    RAISE EXCEPTION 'invalid_data';
++  END IF;
++  IF s.closes_at IS NOT NULL AND now() >= s.closes_at THEN RAISE EXCEPTION 'closed'; END IF;
++
++  INSERT INTO forms_live_attempts (form_id, user_id, anon_token, started_at)
++  VALUES (p_form, NULL, p_token, now())
++  ON CONFLICT DO NOTHING;
++  SELECT * INTO a FROM forms_live_attempts WHERE form_id = p_form AND anon_token = p_token FOR UPDATE;
++  IF a.submitted_at IS NOT NULL THEN RETURN forms_live_state_anonymous(p_form, p_token); END IF;
++
++  cleaned := forms_live__clean(p_form, p_answers);
++  IF EXISTS (SELECT 1 FROM forms_questions WHERE form_id = p_form AND is_required AND NOT cleaned ? id::text) THEN
++    RAISE EXCEPTION 'required_missing';
++  END IF;
++
++  UPDATE forms_live_attempts
++  SET answers = cleaned, email = v_email, submitted_at = now(), timed_out = false
++  WHERE id = a.id;
++  RETURN forms_live_state_anonymous(p_form, p_token);
++END $$;
++
++REVOKE ALL ON FUNCTION public.forms_live__require_feedback(uuid) FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON FUNCTION public.forms_live_state_anonymous(uuid, uuid, boolean) FROM PUBLIC;
++REVOKE ALL ON FUNCTION public.forms_live_save_anonymous(uuid, uuid, jsonb) FROM PUBLIC;
++REVOKE ALL ON FUNCTION public.forms_live_submit_anonymous(uuid, uuid, text, jsonb) FROM PUBLIC;
++GRANT EXECUTE ON FUNCTION public.forms_live_state_anonymous(uuid, uuid, boolean) TO anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.forms_live_save_anonymous(uuid, uuid, jsonb) TO anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.forms_live_submit_anonymous(uuid, uuid, text, jsonb) TO anon, authenticated;
++
++-- Публичная информация о форме: тип для страницы прохождения (обратная связь отличается от анкеты).
++CREATE OR REPLACE FUNCTION public.forms_live_form_public(p_form uuid)
++RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
++  SELECT jsonb_build_object(
++    'kind', s.kind,
++    'allow_anonymous', s.kind = 'form' AND s.allow_anonymous,
++    'title', f.title
++  )
++  FROM forms_live_settings s
++  JOIN forms_forms f ON f.id = p_form
++  WHERE s.form_id = p_form;
++$$;
++REVOKE ALL ON FUNCTION public.forms_live_form_public(uuid) FROM PUBLIC;
++GRANT EXECUTE ON FUNCTION public.forms_live_form_public(uuid) TO anon, authenticated;
++
++-- Список «Мои формы»: отдаём признак формы обратной связи, чтобы показать её тип.
++CREATE OR REPLACE FUNCTION public.forms_live_my()
++RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE me uuid := forms_live__require_user(); r record;
++BEGIN
++  FOR r IN SELECT form_id FROM forms_live_settings WHERE owner_id = me LOOP
++    PERFORM forms_live__expire(r.form_id);
++  END LOOP;
++  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object(
++      'id', s.form_id, 'slug', f.slug, 'title', f.title, 'kind', s.kind, 'created_at', s.created_at,
++      'allow_anonymous', s.kind = 'form' AND s.allow_anonymous,
++      'closes_at', s.closes_at, 'time_limit_minutes', s.time_limit_minutes,
++      'is_closed', s.closes_at IS NOT NULL AND now() >= s.closes_at,
++      'responses', (SELECT count(*) FROM forms_live_attempts a WHERE a.form_id = s.form_id AND a.submitted_at IS NOT NULL)
++    ) ORDER BY s.created_at DESC), '[]'::jsonb)
++    FROM forms_live_settings s JOIN forms_forms f ON f.id = s.form_id
++    WHERE s.owner_id = me);
++END $$;
++
++NOTIFY pgrst, 'reload schema';

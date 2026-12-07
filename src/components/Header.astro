@@ -16,9 +16,8 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
     <div class="header-actions">
       <nav class="nav" aria-label="Основная навигация">
         <a href="/" data-nav="home" aria-current={current('/')}>Главная</a>
-        <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
-        <a href={config.mainOrigin} target="_blank" rel="noopener noreferrer" data-nav="main">Основной сайт</a>
         <a href={config.loginOrigin} target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
+        <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
       </nav>
       <ThemeToggle lang="ru" />
     </div>
@@ -26,7 +25,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
 </header>
 
 <script>
-  import { observeAuth, type AuthResult } from '../lib/auth';
+  import { observeAuth, resolveAuth, type AuthResult } from '../lib/auth';
   import { supabase } from '../lib/supabase';
   import { canCreateForms } from '../lib/roles';
   import { initAvatarWidget } from '../lib/avatar';
@@ -34,6 +33,13 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' : 
   // Помощник получает токен через мост: supabase-js сам обновляет сессию, копию в localStorage не читаем.
   const bridge = (window.NMCHV_FORMS_CONFIG ??= {} as NonNullable<Window['NMCHV_FORMS_CONFIG']>);
   bridge.getAccessToken = async () => (await supabase.auth.getSession()).data.session?.access_token ?? null;
+  // Имя для приветствия в окне помощника: то, что человек указал в личном кабинете.
+  bridge.getUser = async () => {
+    const result = await resolveAuth();
+    const user = result.user;
+    if (!user) return null;
+    return { name: user.display_name, role: user.role };
+  };
 
   initAvatarWidget();
 

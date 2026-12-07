@@ -1,0 +1,2790 @@
+From 9b999e036c99c761148e08b118d382ee8db6e0ae Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 7 Dec 2026 06:42:54 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=9F=D0=B5=D1=80=D0=B5=D0=B4=D0=B5=D0=BB?=
+ =?UTF-8?q?=D0=BA=D0=B0=20=D0=B3=D0=BB=D0=B0=D0=B2=D0=BD=D0=BE=D0=B9,=20?=
+ =?UTF-8?q?=D0=BA=D0=B0=D1=80=D1=82=D0=BE=D1=87=D0=B5=D0=BA=20=D0=B8=20?=
+ =?UTF-8?q?=D0=BE=D0=BA=D0=BD=D0=B0=20=D0=BF=D0=BE=D0=BC=D0=BE=D1=89=D0=BD?=
+ =?UTF-8?q?=D0=B8=D0=BA=D0=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- тёмная тема по умолчанию (theme.js, data-theme на <html>)
+- шапка: убрана кнопка «Основной сайт», порядок Главная / Личный кабинет / Мои формы
+- главная: вместо примера формы живая анимация и приветствие по имени из личного кабинета
+- выбор типа формы: раскрывающиеся панели вместо громоздких карточек
+- окно помощника: фиксированный размер, разделы Главная / Уведомления / Помощь / Поддержка
+- миграция 019: удаление уведомлений, форма поддержки с автоподстановкой автора на сервере, входящие суперадмина
+- тесты миграции 019, описание в README
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_015Js7c5WGwfPZuxipQSMa6Z
+---
+ README.md                                    |  18 +-
+ public/assistant-ui.js                       | 713 +++++++++++++------
+ public/theme.js                              |   7 +-
+ src/components/AssistantPanel.astro          | 479 +++++++------
+ src/components/EcosystemScripts.astro        |   1 +
+ src/components/FormsList.astro               |  53 +-
+ src/components/Header.astro                  |  12 +-
+ src/components/Hero.astro                    | 111 ++-
+ src/components/SampleSheet.astro             |  64 --
+ src/env.d.ts                                 |   2 +
+ src/layouts/Base.astro                       |   2 +-
+ src/lib/hero-art.ts                          | 239 +++++++
+ src/styles/global.css                        | 186 +++--
+ supabase/migrations/019_assistant_widget.sql | 259 +++++++
+ tests/db/support.test.ts                     | 183 +++++
+ 15 files changed, 1673 insertions(+), 656 deletions(-)
+ delete mode 100644 src/components/SampleSheet.astro
+ create mode 100644 src/lib/hero-art.ts
+ create mode 100644 supabase/migrations/019_assistant_widget.sql
+ create mode 100644 tests/db/support.test.ts
+
+diff --git a/README.md b/README.md
+index 18c0ff6..ae440c0 100644
+--- a/README.md
++++ b/README.md
+@@ -60,14 +60,28 @@ npm run verify         # typecheck + tests + build
+ 
+ ## Миграции
+ 
+-Выполнять в Supabase SQL Editor по порядку: `001` … `018` (файла `005` в репозитории нет — это нормально). Нужны объекты центральной БД: `user_roles`, `super_admin_accounts`, `cc_maintenance_gate`, `profiles`. Миграция `017` проверяет их и останавливается с понятной ошибкой.
++Выполнять в Supabase SQL Editor по порядку: `001` … `019` (файла `005` в репозитории нет — это нормально). Нужны объекты центральной БД: `user_roles`, `super_admin_accounts`, `cc_maintenance_gate`, `profiles`. Миграция `017` проверяет их и останавливается с понятной ошибкой.
+ 
+ - `016` короткие ссылки (префикс GEO/MAP/ATLAS/GRID/TERRA + 3 символа `A–Z0–9`, 233 280 вариантов, равномерный генератор, уникальность, `slug_exhausted` при исчерпании), закрыта утечка списка форм;
+ - `017` роли из центральной БД, создание/удаление форм;
+-- `018` RLS и права на все `forms_*`/`assistant_*`, запрет подмены `owner_id`/`user_id`/`form_id`, неизменяемость отправленных попыток, права функций, Storage.
++- `018` RLS и права на все `forms_*`/`assistant_*`, запрет подмены `owner_id`/`user_id`/`form_id`, неизменяемость отправленных попыток, права функций, Storage;
++- `019` окно помощника: удаление уведомлений, форма поддержки (см. ниже).
+ 
+ Новые таблицы `forms_*`/`assistant_*`: сразу `ENABLE ROW LEVEL SECURITY` + `REVOKE ALL … FROM anon, authenticated`, доступ — через RPC.
+ 
++## Окно помощника и поддержка
++
++Окно в правом нижнем углу (`AssistantPanel.astro`, `public/assistant-ui.js`) всегда одного размера и состоит из разделов «Главная», «Уведомления», «Помощь» (пока пустой) и «Поддержка».
++
++Как подключить форму поддержки:
++
++1. Суперадмин создаёт на сервисе обычную **анкету** (`kind = form`) с нужными вопросами, например «О чём обращение?» и «Опишите ситуацию».
++2. В окне помощника: «Поддержка» → «Форма» → выбрать анкету → «Сохранить». Закрепить можно только свою анкету.
++3. Все вошедшие пользователи видят эту форму в разделе «Поддержка». Имя, логин, id и почту автора сервер подставляет сам из сессии (`forms_support_submit`), пользователь их не вводит и подделать не может. Лимит: 5 обращений в час с аккаунта.
++4. Обращения читает только суперадмин: «Поддержка» → «Входящие» (можно отмечать обработанными). О новом обращении суперадмин получает уведомление.
++
++Тексты вопросов и ответов сохраняются в обращении как есть, поэтому оно остаётся читаемым, даже если форму потом удалили.
++
+ ## Тесты
+ 
+ `npm test` — unit-тесты и проверка миграций на PostgreSQL (PGlite) с упрощённой копией центральной схемы (`tests/db/fixtures/central-schema.sql`): создание форм по ролям, прямой доступ к таблицам, изоляция данных, ссылки, попытки, анонимные ответы. Базовые таблицы `forms_*` в репозитории не описаны, фикстура — их приближение; перед выкладкой миграции стоит прогнать на копии боевой БД.
+diff --git a/public/assistant-ui.js b/public/assistant-ui.js
+index 7aca1ca..f72e315 100644
+--- a/public/assistant-ui.js
++++ b/public/assistant-ui.js
+@@ -1,19 +1,63 @@
+-// nmchv Assistant — клиентская логика интерфейса (самодостаточный JS).
++// Помощник Forms: логика окна (самодостаточный JS без сборки).
++// Разделы: главная, уведомления, помощь, поддержка. Все данные приходят через RPC Supabase;
++// автора обращения в поддержку определяет сервер по сессии, поэтому ни почту, ни id здесь не отправляем.
+ (function () {
++  'use strict';
++
+   // Настройки приходят со страницы (src/components/EcosystemScripts.astro), в коде ключей и адресов нет.
+   var CFG = window.NMCHV_FORMS_CONFIG || {};
+   var SUPABASE_URL = CFG.supabaseUrl || '';
+   var SUPABASE_ANON_KEY = CFG.supabaseAnonKey || '';
+   var STORAGE_KEY = CFG.storageKey || 'nmchv-forms-auth';
+-  var AVATAR_ID = 'assistant-avatar';
+-  var PANEL_ID = 'assistant-panel';
+-  var BADGE_ID = 'assistant-badge';
++
++  var avatar = document.getElementById('assistant-avatar');
++  var panel = document.getElementById('assistant-panel');
++  var badge = document.getElementById('assistant-badge');
++  if (!panel) return;
+ 
+   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+-    console.warn('[nmchv Assistant] Supabase URL или ANON_KEY не заданы. Проверьте PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
++    console.warn('[Помощник] Не заданы PUBLIC_SUPABASE_URL / PUBLIC_SUPABASE_ANON_KEY.');
+   }
+ 
+-  // Токен берём у supabase-js (он обновляет сессию); запасной вариант — сохранённая сессия, если срок не истёк.
++  var SECTIONS = ['home', 'notifications', 'help', 'support'];
++  var ICON_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>';
++  var ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>';
++  var ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle pathLength="1" cx="12" cy="12" r="10"/><path pathLength="1" d="m7.5 12.5 3 3 6-6.5"/></svg>';
++
++  var state = {
++    section: 'home',
++    signedIn: null,        // null — ещё не знаем
++    user: null,            // { name, role }
++    notes: null,           // массив уведомлений или null, пока не загружены
++    support: null,         // ответ forms_support_get
++    supportMode: 'write',
++    supportSent: false,
++  };
++
++  /* ---------- утилиты ---------- */
++
++  // Узел DOM без innerHTML: любой текст из базы попадает на страницу только как textContent.
++  function h(tag, attrs) {
++    var node = document.createElement(tag);
++    if (attrs) {
++      for (var key in attrs) {
++        var value = attrs[key];
++        if (value === false || value == null) continue;
++        if (key === 'class') node.className = value;
++        else if (key === 'html') node.innerHTML = value; // только для собственных константных иконок
++        else if (key === 'text') node.textContent = value;
++        else node.setAttribute(key, value === true ? '' : value);
++      }
++    }
++    for (var i = 2; i < arguments.length; i++) {
++      var child = arguments[i];
++      if (child == null || child === false) continue;
++      node.append(child.nodeType ? child : document.createTextNode(String(child)));
++    }
++    return node;
++  }
++  function $(id) { return document.getElementById(id); }
++
+   function accessToken() {
+     if (typeof CFG.getAccessToken === 'function') {
+       return Promise.resolve(CFG.getAccessToken()).catch(function () { return null; });
+@@ -27,18 +71,9 @@
+     }
+   }
+ 
+-  // Ссылки из уведомлений: только внутри сайта или https; иначе javascript:/data: можно было бы подсунуть.
+-  function safeLink(link) {
+-    try {
+-      var url = new URL(String(link), window.location.origin);
+-      if (url.origin === window.location.origin || url.protocol === 'https:') return url.href;
+-    } catch (e) { /* некорректная ссылка */ }
+-    return null;
+-  }
+-
+-  function supabaseRpc(functionName, params) {
++  function rpc(name, params) {
+     return accessToken().then(function (token) {
+-      return fetch(SUPABASE_URL + '/rest/v1/rpc/' + functionName, {
++      return fetch(SUPABASE_URL + '/rest/v1/rpc/' + name, {
+         method: 'POST',
+         headers: {
+           apikey: SUPABASE_ANON_KEY,
+@@ -48,275 +83,515 @@
+         body: JSON.stringify(params || {}),
+       });
+     }).then(function (r) {
+-      if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.statusText); });
+-      return r.json();
+-    }).catch(function (err) {
+-      console.error('[nmchv Assistant] RPC ' + functionName + ' ошибка:', err);
+-      throw err;
++      if (r.ok) return r.status === 204 ? null : r.json();
++      return r.text().then(function (text) {
++        var message = text;
++        try { message = JSON.parse(text).message || text; } catch (e) { /* не JSON */ }
++        var err = new Error(message || r.statusText);
++        err.code = String(message).trim();
++        throw err;
++      });
+     });
+   }
+ 
+-  function escapeHtml(text) {
+-    var div = document.createElement('div');
+-    div.textContent = text;
+-    return div.innerHTML;
++  var ERRORS = {
++    auth_required: 'Войдите в аккаунт, чтобы продолжить.',
++    service_access_required: 'У вас нет доступа к сервису форм.',
++    rate_limited: 'Слишком много обращений за час. Попробуйте позже.',
++    required_missing: 'Заполните обязательные поля.',
++    invalid_data: 'Проверьте введённые данные.',
++    support_unavailable: 'Поддержка пока не настроена.',
++    forbidden: 'Недостаточно прав.',
++    not_found: 'Не найдено.',
++  };
++  function errorText(err) {
++    if (err && ERRORS[err.code]) return ERRORS[err.code];
++    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Нет связи. Проверьте интернет.';
++    return 'Не получилось. Попробуйте ещё раз.';
+   }
+ 
+-  function createEmpty(text) {
+-    var el = document.createElement('div');
+-    el.className = 'assistant-empty';
+-    el.textContent = text;
+-    return el;
++  // Ссылки из уведомлений: только внутри сайта или https; иначе можно было бы подсунуть javascript:/data:.
++  function safeLink(link) {
++    try {
++      var url = new URL(String(link), window.location.origin);
++      if (url.origin === window.location.origin || url.protocol === 'https:') return url;
++    } catch (e) { /* некорректная ссылка */ }
++    return null;
+   }
+ 
+-  function statCard(label, value) {
+-    var card = document.createElement('div');
+-    card.className = 'assistant-stat-card';
+-    card.innerHTML = '<div class="assistant-stat-value">' + value + '</div><div class="assistant-stat-label">' + escapeHtml(label) + '</div>';
+-    return card;
++  function when(iso) {
++    var date = new Date(iso);
++    if (isNaN(date.getTime())) return '';
++    var diff = Date.now() - date.getTime();
++    if (diff < 60000) return 'только что';
++    if (diff < 3600000) return Math.floor(diff / 60000) + ' мин назад';
++    return date.toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+   }
+ 
+-  var avatar = document.getElementById(AVATAR_ID);
+-  var panel = document.getElementById(PANEL_ID);
+-  var badge = document.getElementById(BADGE_ID);
+-  var closeBtn = document.querySelector('.assistant-panel-close');
+-  var navItems = Array.from(document.querySelectorAll('.assistant-nav-item'));
+-  var sections = Array.from(document.querySelectorAll('.assistant-section'));
+-  var quickBtns = Array.from(document.querySelectorAll('.assistant-quick-btn'));
+-  var greeting = document.getElementById('assistant-greeting');
+-
+-  function openPanel() {
+-    if (panel) { panel.hidden = false; panel.classList.add('assistant-panel--open'); }
+-    if (avatar) avatar.setAttribute('aria-expanded', 'true');
+-  }
+-  function closePanel() {
+-    if (panel) { panel.hidden = true; panel.classList.remove('assistant-panel--open'); }
+-    if (avatar) avatar.setAttribute('aria-expanded', 'false');
+-  }
++  function empty(text) { return h('p', { class: 'ap-empty' }, text); }
+ 
+-  function togglePanel() {
+-    if (panel && !panel.hidden && panel.classList.contains('assistant-panel--open')) closePanel();
+-    else openPanel();
+-  }
++  /* ---------- открытие и закрытие ---------- */
+ 
+-  window.addEventListener('assistant:toggle', togglePanel);
++  function isOpen() { return !panel.hidden && panel.classList.contains('assistant-panel--open'); }
+ 
+-  if (avatar) {
+-    avatar.addEventListener('click', togglePanel);
++  function openPanel(section) {
++    panel.hidden = false;
++    // кадр на отрисовку, чтобы сработала анимация появления
++    requestAnimationFrame(function () { panel.classList.add('assistant-panel--open'); });
++    if (avatar) avatar.setAttribute('aria-expanded', 'true');
++    showSection(section || state.section);
++    refreshUser();
+   }
+-  if (closeBtn) {
+-    closeBtn.addEventListener('click', closePanel);
++  function closePanel(restoreFocus) {
++    panel.classList.remove('assistant-panel--open');
++    panel.hidden = true;
++    if (avatar) avatar.setAttribute('aria-expanded', 'false');
++    if (restoreFocus && avatar && avatar.offsetParent !== null) avatar.focus();
+   }
++  function toggle() { if (isOpen()) closePanel(); else openPanel(); }
++
++  window.addEventListener('assistant:toggle', toggle);
++  window.addEventListener('assistant:closed', function () { closePanel(); });
++  if (avatar) avatar.addEventListener('click', toggle);
++  panel.querySelector('.ap-close').addEventListener('click', function () { closePanel(true); });
+ 
+   document.addEventListener('click', function (e) {
+-    if (!panel || panel.hidden) return;
++    if (!isOpen()) return;
+     var target = e.target;
+-    // клик по 3D-аватару не считается кликом «мимо», иначе панель сразу закроется
+-    if (target.closest && target.closest('.nmchv-avatar-widget')) return;
+-    if (!panel.contains(target) && !avatar?.contains(target)) {
+-      closePanel();
+-    }
++    if (target.closest && target.closest('.nmchv-avatar-widget')) return; // клик по 3D-аватару обрабатывает он сам
++    if (!panel.contains(target) && !(avatar && avatar.contains(target))) closePanel();
++  });
++  document.addEventListener('keydown', function (e) {
++    if (e.key === 'Escape' && isOpen()) closePanel(true);
+   });
+ 
+-  window.addEventListener('assistant:closed', closePanel);
++  /* ---------- разделы ---------- */
+ 
+-  // ---------- Навигация ----------
++  var tabs = Array.prototype.slice.call(panel.querySelectorAll('.ap-tab'));
++  var sections = {};
++  SECTIONS.forEach(function (id) { sections[id] = $('assistant-section-' + id); });
++  var line = $('assistant-tab-line');
+ 
+   function showSection(name) {
+-    navItems.forEach(function (item) {
+-      var isActive = item.dataset.section === name;
+-      item.classList.toggle('assistant-nav-item--active', isActive);
+-      item.setAttribute('aria-selected', String(isActive));
++    if (SECTIONS.indexOf(name) === -1) name = 'home';
++    state.section = name;
++    tabs.forEach(function (tab) {
++      var active = tab.dataset.section === name;
++      tab.classList.toggle('is-active', active);
++      tab.setAttribute('aria-selected', String(active));
++      tab.tabIndex = active ? 0 : -1;
+     });
+-    sections.forEach(function (sec) {
+-      var isCurrent = sec.id === 'assistant-section-' + name;
+-      sec.hidden = !isCurrent;
+-      sec.classList.toggle('assistant-section--active', isCurrent);
++    SECTIONS.forEach(function (id) {
++      var current = id === name;
++      sections[id].hidden = !current;
++      sections[id].classList.toggle('is-active', current);
+     });
+-    if (name === 'notifications') loadNotificationsSection();
+-    if (name === 'surveys') loadStatsSection();
+-    if (name === 'help') loadHelpSection();
++    if (line) line.style.setProperty('--ap-line', SECTIONS.indexOf(name) * 100 + '%');
++    $('assistant-section-' + name).parentElement.scrollTop = 0;
++    if (name === 'home') renderHome();
++    if (name === 'notifications') openNotifications();
++    if (name === 'support') loadSupport();
+   }
+ 
+-  navItems.forEach(function (item) {
+-    item.addEventListener('click', function () { showSection(item.dataset.section || 'home'); });
++  tabs.forEach(function (tab, i) {
++    tab.addEventListener('click', function () { showSection(tab.dataset.section); });
++    tab.addEventListener('keydown', function (e) {
++      var next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
++      if (next === null) return;
++      e.preventDefault();
++      var target = tabs[(next + tabs.length) % tabs.length];
++      target.focus();
++      showSection(target.dataset.section);
++    });
+   });
+-
+-  quickBtns.forEach(function (btn) {
+-    btn.addEventListener('click', function () { showSection(btn.dataset.action || 'home'); });
++  panel.addEventListener('click', function (e) {
++    var go = e.target.closest && e.target.closest('[data-go]');
++    if (go) showSection(go.dataset.go);
+   });
+ 
+-  // ---------- Контекстная помощь ----------
++  /* ---------- пользователь и приветствие ---------- */
+ 
+-  var CONTEXT_HELP = {
+-    '/': { title: 'Знакомство с Forms', text: 'Создавайте анкеты и опросы, собирайте ответы учащихся и родителей в одном месте.' },
+-    '/my': { title: 'Мои анкеты', text: 'Здесь собраны все ваши анкеты: черновики, опубликованные и архивные.' },
+-    '/forms': { title: 'Создание анкеты', text: 'Добавьте вопросы, укажите обязательные поля и настройте срок приёма ответов.' },
+-    '/f': { title: 'Редактор анкеты', text: 'Размещайте вопросы логически: от простого к сложному.' },
+-    '/results': { title: 'Результаты опроса', text: 'Просматривайте ответы, изучайте статистику и экспортируйте данные.' },
+-  };
++  function firstName(full) {
++    var name = String(full || '').trim();
++    if (!name || name === 'Пользователь') return '';
++    if (name.indexOf('@') !== -1) return name.split('@')[0];
++    return name;
++  }
+ 
+-  function setGreeting() {
+-    var path = window.location.pathname;
+-    var help = null;
+-    for (var k in CONTEXT_HELP) {
+-      if (path === k || path.startsWith(k + '/')) { help = CONTEXT_HELP[k]; break; }
+-    }
+-    if (greeting && help) {
+-      greeting.innerHTML = '<strong>' + escapeHtml(help.title) + '.</strong> ' + escapeHtml(help.text);
+-    } else if (greeting) {
+-      greeting.textContent = 'Работайте с анкетами и результатами. Чем могу помочь?';
++  function renderHello() {
++    var title = $('assistant-hello');
++    var text = $('assistant-hello-text');
++    var status = $('assistant-status');
++    title.replaceChildren();
++    if (state.signedIn && state.user) {
++      var name = firstName(state.user.name);
++      title.append(name ? 'Здравствуйте, ' : 'Здравствуйте!', name ? h('em', null, name) : null, name ? '!' : null);
++      text.textContent = 'Здесь собраны уведомления, помощь и связь с поддержкой.';
++      status.textContent = name || 'Формы nmchv';
++    } else {
++      title.textContent = 'Здравствуйте!';
++      text.textContent = 'Войдите в аккаунт nmchv, чтобы видеть уведомления и писать в поддержку.';
++      status.textContent = 'Формы nmchv';
+     }
+   }
+ 
+-  setGreeting();
++  function refreshUser() {
++    return accessToken().then(function (token) {
++      state.signedIn = !!token;
++      if (!token) { state.user = null; return null; }
++      return typeof CFG.getUser === 'function' ? CFG.getUser() : null;
++    }).then(function (user) {
++      state.user = user || null;
++      renderHello();
++    }).catch(function () { renderHello(); });
++  }
+ 
+-  // ---------- Уведомления ----------
++  /* ---------- уведомления ---------- */
+ 
+   function setUnread(count) {
+-    badge.textContent = String(count);
+-    badge.hidden = count === 0;
++    if (badge) { badge.textContent = String(count); badge.hidden = count === 0; }
+     if (avatar) avatar.classList.toggle('assistant-avatar--notify', count > 0);
+-    // точка на 3D-аватаре
+     var widget = document.querySelector('.nmchv-avatar-widget');
+     if (widget) widget.dataset.notify = String(count > 0);
++    var tabCount = $('assistant-tab-count');
++    if (tabCount) { tabCount.textContent = count > 9 ? '9+' : String(count); tabCount.hidden = count === 0; }
++  }
++
++  function unreadCount() {
++    return (state.notes || []).filter(function (n) { return !n.read_at; }).length;
++  }
++
++  function loadNotes() {
++    return rpc('assistant_notifications_list', {}).then(function (list) {
++      state.notes = list || [];
++      setUnread(unreadCount());
++      return state.notes;
++    });
+   }
+ 
+   function refreshBadge() {
+-    if (!badge) return;
+-    accessToken().then(function (token) {
+-      if (!token) { setUnread(0); return null; }
+-      return supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
+-        var count = (notifications || []).filter(function (n) { return !n.read_at; }).length;
+-        setUnread(count);
++    return accessToken().then(function (token) {
++      if (!token) { state.notes = null; setUnread(0); return; }
++      return loadNotes().then(function () {
++        if (state.section === 'home' && isOpen()) renderHome();
++        if (state.section === 'notifications' && isOpen()) renderNotes();
+       });
+-    }).catch(function () { setUnread(0); });
++    }).catch(function () { /* значок обновится при следующей попытке */ });
+   }
+ 
+-  function loadNotificationsSection() {
+-    var list = document.getElementById('assistant-notifications-list');
+-    if (!list) return;
+-    supabaseRpc('assistant_notifications_list', {}).then(function (notifications) {
+-      list.replaceChildren();
+-      if (!(notifications && notifications.length)) {
+-        list.appendChild(createEmpty('Уведомлений нет.'));
+-        refreshBadge();
+-        return;
+-      }
+-      var unreadIds = [];
+-      notifications.forEach(function (n) {
+-        var unread = !n.read_at;
+-        if (unread) unreadIds.push(n.id);
+-        var item = document.createElement('div');
+-        item.className = 'assistant-notification-item ' + (unread ? 'assistant-notification--unread' : '');
+-        var html = '<div class="assistant-notification-title">' + escapeHtml(n.title) + '</div>';
+-        if (n.body) html += '<div class="assistant-notification-body">' + escapeHtml(n.body) + '</div>';
+-        html += '<div class="assistant-notification-meta"><span>' + new Date(n.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</span>';
+-        if (unread) html += '<span class="assistant-notification-dot"></span>';
+-        html += '</div>';
+-        item.innerHTML = html;
+-        var target = n.link ? safeLink(n.link) : null;
+-        if (target) {
+-          item.style.cursor = 'pointer';
+-          item.addEventListener('click', function () { window.location.href = target; });
+-        }
+-        list.appendChild(item);
++  // Открыть уведомление: ссылка внутри окна (?assistant=…) переключает раздел, остальные — переход.
++  function followLink(link) {
++    var url = safeLink(link);
++    if (!url) return;
++    var target = url.searchParams.get('assistant');
++    if (url.origin === window.location.origin && target && SECTIONS.indexOf(target) !== -1) {
++      showSection(target);
++      return;
++    }
++    window.location.href = url.href;
++  }
++
++  function noteNode(n, withDelete) {
++    var unread = !n.read_at;
++    var link = n.link && safeLink(n.link);
++    var node = h('article', { class: 'ap-note' + (unread ? ' is-unread' : '') + (link ? ' is-link' : '') },
++      h('div', { class: 'ap-note-title', text: n.title }),
++      n.body ? h('div', { class: 'ap-note-body', text: n.body }) : null,
++      h('div', { class: 'ap-note-time', text: when(n.created_at) }));
++    if (link) {
++      node.tabIndex = 0;
++      node.setAttribute('role', 'link');
++      node.addEventListener('click', function () { followLink(n.link); });
++      node.addEventListener('keydown', function (e) { if (e.key === 'Enter') followLink(n.link); });
++    }
++    if (withDelete) {
++      var del = h('button', { type: 'button', class: 'ap-note-del', 'aria-label': 'Удалить уведомление «' + n.title + '»', html: ICON_CLOSE });
++      del.addEventListener('click', function (e) {
++        e.stopPropagation();
++        removeNotes([n.id], [node]);
++      });
++      node.append(del);
++    }
++    return node;
++  }
++
++  function renderHome() {
++    var box = $('assistant-recent');
++    box.replaceChildren();
++    if (state.signedIn === false) { box.append(empty('Войдите, чтобы видеть уведомления.')); return; }
++    if (state.notes === null) { box.append(empty('Загрузка…')); refreshBadge(); return; }
++    var latest = state.notes.slice(0, 2);
++    if (!latest.length) { box.append(empty('Новых уведомлений нет.')); return; }
++    latest.forEach(function (n) { box.append(noteNode(n, false)); });
++  }
++
++  function renderNotes() {
++    var list = $('assistant-notifications-list');
++    var clear = $('assistant-clear');
++    list.replaceChildren();
++    if (state.signedIn === false) { clear.hidden = true; list.append(empty('Войдите, чтобы видеть уведомления.')); return; }
++    if (state.notes === null) { clear.hidden = true; list.append(empty('Загрузка…')); return; }
++    clear.hidden = state.notes.length === 0;
++    if (!state.notes.length) { list.append(empty('Уведомлений нет.')); return; }
++    state.notes.forEach(function (n) { list.append(noteNode(n, true)); });
++  }
++
++  // Раздел открыт — показываем всё и отмечаем непрочитанное прочитанным (точки остаются до следующего открытия).
++  function openNotifications() {
++    renderNotes();
++    accessToken().then(function (token) {
++      if (!token) { state.signedIn = false; renderNotes(); return; }
++      return loadNotes().then(function () {
++        renderNotes();
++        var unread = state.notes.filter(function (n) { return !n.read_at; }).map(function (n) { return n.id; });
++        if (!unread.length) return;
++        return rpc('assistant_notifications_mark_read', { p_ids: unread }).then(function () {
++          var now = new Date().toISOString();
++          state.notes.forEach(function (n) { if (unread.indexOf(n.id) !== -1) n.read_at = now; });
++          setUnread(0);
++        });
+       });
+-      if (unreadIds.length) {
+-        supabaseRpc('assistant_notifications_mark_read', { p_ids: unreadIds }).then(function () { refreshBadge(); });
+-      } else {
+-        refreshBadge();
+-      }
+     }).catch(function () {
+-      list.replaceChildren(createEmpty('Не удалось загрузить уведомления.'));
++      $('assistant-notifications-list').replaceChildren(empty('Не удалось загрузить уведомления.'));
+     });
+   }
+ 
+-  // ---------- Статистика ----------
+-
+-  function loadStatsSection() {
+-    var grid = document.getElementById('assistant-stats-grid');
+-    if (!grid) return;
+-    supabaseRpc('forms_live_my', {}).then(function (forms) {
+-      forms = forms || [];
+-      var now = new Date();
+-      var recentDays = 7;
+-      var published = forms.filter(function (f) { return !f.is_closed; });
+-      var drafts = forms.filter(function (f) { return f.is_closed; });
+-      var totalResponses = forms.reduce(function (sum, f) { return sum + Number(f.responses || 0); }, 0);
+-      var withRecent = forms.filter(function (f) {
+-        var created = new Date(f.created_at);
+-        return now.getTime() - created.getTime() <= recentDays * 86400000 && Number(f.responses || 0) > 0;
+-      });
+-      var needingAttention = forms.filter(function (f) { return !f.is_closed && Number(f.responses || 0) === 0; }).map(function (f) { return f.title; });
+-
+-      grid.replaceChildren();
+-      grid.appendChild(statCard('Всего анкет', forms.length));
+-      grid.appendChild(statCard('Опубликовано', published.length));
+-      grid.appendChild(statCard('Черновиков', drafts.length));
+-      grid.appendChild(statCard('Ответов всего', totalResponses));
+-      grid.appendChild(statCard('С новыми ответами', withRecent.length));
+-      if (needingAttention.length) {
+-        var attention = document.createElement('div');
+-        attention.className = 'assistant-attention';
+-        attention.innerHTML = '<strong>Требуют внимания:</strong><ul>' + needingAttention.map(function (t) { return '<li>' + escapeHtml(t) + '</li>'; }).join('') + '</ul>';
+-        grid.appendChild(attention);
+-      }
++  function removeNotes(ids, nodes) {
++    nodes.forEach(function (node) { node.classList.add('is-leaving'); });
++    rpc('assistant_notifications_delete', { p_ids: ids }).then(function () {
++      state.notes = (state.notes || []).filter(function (n) { return ids.indexOf(n.id) === -1; });
++      setUnread(unreadCount());
++      window.setTimeout(renderNotes, 280);
+     }).catch(function () {
+-      grid.replaceChildren(createEmpty('Не удалось загрузить статистику.'));
++      nodes.forEach(function (node) { node.classList.remove('is-leaving'); });
++      var list = $('assistant-notifications-list');
++      list.prepend(h('p', { class: 'ap-result', 'data-type': 'error', role: 'alert', text: 'Не удалось удалить. Попробуйте ещё раз.' }));
+     });
+   }
+ 
+-  // ---------- Инструкции ----------
++  $('assistant-clear').addEventListener('click', function () {
++    var ids = (state.notes || []).map(function (n) { return n.id; });
++    if (!ids.length) return;
++    if (!window.confirm('Удалить все уведомления (' + ids.length + ')?')) return;
++    removeNotes(ids, Array.prototype.slice.call($('assistant-notifications-list').children));
++  });
++
++  /* ---------- поддержка ---------- */
+ 
+-  function loadHelpSection() {
+-    var list = document.getElementById('assistant-help-list');
+-    if (!list) return;
+-    supabaseRpc('assistant_instructions_list', {}).then(function (instructions) {
+-      list.replaceChildren();
+-      if (!(instructions && instructions.length)) {
+-        list.appendChild(createEmpty('Инструкции пока не добавлены.'));
+-        return;
+-      }
+-      instructions.forEach(function (ins) {
+-        var item = document.createElement('div');
+-        item.className = 'assistant-instruction-item';
+-        item.innerHTML = '<div class="assistant-instruction-category">' + escapeHtml(ins.category) + '</div><div class="assistant-instruction-title">' + escapeHtml(ins.title) + '</div><div class="assistant-instruction-content">' + escapeHtml(ins.content) + '</div>';
+-        list.appendChild(item);
++  var supportView = $('assistant-support-view');
++  var modes = $('assistant-support-modes');
++
++  function loadSupport() {
++    supportView.replaceChildren(empty('Загрузка…'));
++    modes.hidden = true;
++    accessToken().then(function (token) {
++      if (!token) { supportView.replaceChildren(empty('Войдите в аккаунт, чтобы написать в поддержку.')); return; }
++      return rpc('forms_support_get', {}).then(function (info) {
++        state.support = info;
++        modes.hidden = !info.is_admin;
++        if (!info.is_admin) state.supportMode = 'write';
++        renderSupport();
+       });
+-    }).catch(function () {
+-      list.replaceChildren(createEmpty('Не удалось загрузить инструкции.'));
++    }).catch(function (err) {
++      supportView.replaceChildren(empty(errorText(err)));
+     });
+   }
+ 
+-  // ---------- Поддержка ----------
++  function renderSupport() {
++    Array.prototype.forEach.call(modes.querySelectorAll('button'), function (b) {
++      b.setAttribute('aria-pressed', String(b.dataset.mode === state.supportMode));
++    });
++    if (state.supportMode === 'inbox') return renderInbox();
++    if (state.supportMode === 'setup') return renderSetup();
++    renderWrite();
++  }
++
++  modes.addEventListener('click', function (e) {
++    var button = e.target.closest && e.target.closest('button[data-mode]');
++    if (!button) return;
++    state.supportMode = button.dataset.mode;
++    state.supportSent = false;
++    renderSupport();
++  });
++
++  function authorLine(info) {
++    var author = info.author || {};
++    return h('div', { class: 'ap-author' },
++      h('span', { html: ICON_USER }),
++      h('span', null,
++        'Обращение придёт от вас автоматически',
++        h('b', { text: [author.name, author.email].filter(Boolean).join(' · ') || 'Ваш аккаунт' })));
++  }
++
++  function renderWrite() {
++    var info = state.support;
++    if (!info) return;
++    if (state.supportSent) {
++      var again = h('button', { type: 'button', class: 'ap-ghost' }, 'Написать ещё');
++      again.addEventListener('click', function () { state.supportSent = false; renderWrite(); });
++      supportView.replaceChildren(h('div', { class: 'ap-done', role: 'status' },
++        h('span', { html: ICON_OK }),
++        h('h3', null, 'Обращение отправлено'),
++        h('p', null, 'Мы получили ваше сообщение вместе с контактами из аккаунта и ответим по почте.'),
++        again));
++      return;
++    }
++    if (!info.form_id) {
++      supportView.replaceChildren(
++        empty(info.is_admin ? 'Форма поддержки не выбрана. Откройте вкладку «Форма» и закрепите свою анкету.' : 'Поддержка пока не настроена. Загляните сюда позже.'));
++      return;
++    }
++
++    var questions = info.questions || [];
++    var form = h('form', { class: 'ap-form', novalidate: true, autocomplete: 'off' });
++    if (info.description) form.append(h('p', { class: 'ap-intro', text: info.description }));
++    form.append(authorLine(info));
++
++    questions.forEach(function (q, index) {
++      var star = q.required ? h('i', { 'aria-hidden': 'true' }, ' *') : null;
++      var box;
++      var name = 'q' + index;
++      if (q.type === 'single_choice' || q.type === 'multiple_choice') {
++        var kind = q.type === 'single_choice' ? 'radio' : 'checkbox';
++        box = h('fieldset', { class: 'ap-q', 'data-id': q.id, 'data-type': q.type }, h('legend', null, q.title, star));
++        q.options.forEach(function (o) {
++          box.append(h('label', { class: 'ap-opt' }, h('input', { type: kind, name: name, value: o.id }), h('span', { text: o.text })));
++        });
++      } else {
++        var field = q.type === 'long_text'
++          ? h('textarea', { class: 'ap-input', id: 'assistant-' + name, maxlength: 5000, rows: 4 })
++          : h('input', { class: 'ap-input', id: 'assistant-' + name, type: 'text', maxlength: 5000 });
++        box = h('div', { class: 'ap-q', 'data-id': q.id, 'data-type': q.type },
++          h('label', { for: 'assistant-' + name }, q.title, star), field);
++      }
++      if (q.description) box.insertBefore(h('p', { class: 'ap-intro', text: q.description }), box.children[1] || null);
++      form.append(box);
++    });
+ 
+-  var supportFormEl = document.getElementById('assistant-support-form');
+-  var formStatus = document.getElementById('assistant-form-status');
+-  if (supportFormEl && supportFormEl.tagName === 'FORM') {
+-    supportFormEl.addEventListener('submit', function (e) {
++    var submit = h('button', { type: 'submit', class: 'ap-submit' }, 'Отправить');
++    var result = h('p', { class: 'ap-result', role: 'status', 'aria-live': 'polite' });
++    form.append(submit, result);
++
++    form.addEventListener('submit', function (e) {
+       e.preventDefault();
+-      var formData = new FormData(supportFormEl);
+-      var category = formData.get('category') || '';
+-      var title = formData.get('title') || '';
+-      var description = formData.get('description') || '';
+-      var formId = formData.get('form_id') || '';
+-      formStatus.textContent = 'Отправляем…';
+-      supabaseRpc('assistant_support_create', {
+-        p_category: category,
+-        p_title: title,
+-        p_description: description,
+-        p_form_id: formId || null,
+-      }).then(function () {
+-        formStatus.textContent = 'Обращение отправлено. Мы ответим вам в ближайшее время.';
+-        supportFormEl.reset();
++      var answers = {};
++      var missing = 0;
++      Array.prototype.forEach.call(form.querySelectorAll('.ap-q'), function (box) {
++        var id = box.dataset.id;
++        var value;
++        if (box.dataset.type === 'single_choice' || box.dataset.type === 'multiple_choice') {
++          var picked = Array.prototype.map.call(box.querySelectorAll('input:checked'), function (i) { return i.value; });
++          if (picked.length) value = picked;
++        } else {
++          var text = box.querySelector('.ap-input').value.trim();
++          if (text) value = text;
++        }
++        if (value !== undefined) answers[id] = value;
++        var question = questions.filter(function (q) { return q.id === id; })[0];
++        var bad = !!(question && question.required && value === undefined);
++        box.classList.toggle('is-invalid', bad);
++        if (bad) missing++;
++      });
++      if (missing) { result.dataset.type = 'error'; result.textContent = ERRORS.required_missing; return; }
++      if (!Object.keys(answers).length) { result.dataset.type = 'error'; result.textContent = 'Напишите хотя бы одно сообщение.'; return; }
++
++      submit.disabled = true;
++      result.dataset.type = '';
++      result.textContent = 'Отправляем…';
++      rpc('forms_support_submit', { p_answers: answers }).then(function () {
++        state.supportSent = true;
++        renderWrite();
+       }).catch(function (err) {
+-        formStatus.textContent = err && err.message ? err.message : 'Не удалось отправить обращение.';
++        submit.disabled = false;
++        result.dataset.type = 'error';
++        result.textContent = errorText(err);
+       });
+     });
++    supportView.replaceChildren(form);
++  }
++
++  function renderInbox() {
++    supportView.replaceChildren(empty('Загрузка…'));
++    rpc('forms_support_inbox', {}).then(function (rows) {
++      if (!rows.length) { supportView.replaceChildren(empty('Обращений пока нет.')); return; }
++      supportView.replaceChildren.apply(supportView, rows.map(function (m) {
++        var done = !!m.handled_at;
++        var card = h('article', { class: 'ap-msg' + (done ? ' is-done' : '') },
++          h('div', { class: 'ap-msg-head' },
++            h('span', { class: 'ap-msg-who', text: m.name || m.username || 'Без имени' }),
++            h('span', { class: 'ap-msg-time', text: when(m.created_at) })),
++          h('p', { class: 'ap-msg-mail', text: [m.email, m.user_id ? 'id ' + m.user_id : ''].filter(Boolean).join(' · ') }));
++        var list = h('dl');
++        (m.items || []).forEach(function (item) {
++          list.append(h('dt', { text: item.question }), h('dd', { text: item.answer }));
++        });
++        var toggleDone = h('button', { type: 'button', class: 'ap-ghost' }, done ? 'Вернуть в работу' : 'Отметить обработанным');
++        toggleDone.addEventListener('click', function () {
++          toggleDone.disabled = true;
++          rpc('forms_support_mark', { p_id: m.id, p_done: !done }).then(renderInbox).catch(function () { toggleDone.disabled = false; });
++        });
++        card.append(list, h('div', { class: 'ap-msg-actions' }, toggleDone));
++        return card;
++      }));
++    }).catch(function (err) { supportView.replaceChildren(empty(errorText(err))); });
++  }
++
++  function renderSetup() {
++    var info = state.support;
++    supportView.replaceChildren(empty('Загрузка…'));
++    rpc('forms_live_my', {}).then(function (forms) {
++      var own = (forms || []).filter(function (f) { return f.kind === 'form'; });
++      var select = h('select', { class: 'ap-input', id: 'assistant-support-pick' }, h('option', { value: '' }, '— не закреплять —'));
++      own.forEach(function (f) {
++        var option = h('option', { value: f.id, text: f.title + (f.allow_anonymous ? ' (обратная связь)' : '') });
++        if (f.id === info.form_id) option.selected = true;
++        select.append(option);
++      });
++      var save = h('button', { type: 'button', class: 'ap-submit' }, 'Сохранить');
++      var result = h('p', { class: 'ap-result', role: 'status', 'aria-live': 'polite' });
++      save.addEventListener('click', function () {
++        save.disabled = true;
++        rpc('forms_support_set', { p_form: select.value || null }).then(function () {
++          info.form_id = select.value || null;
++          result.dataset.type = 'success';
++          result.textContent = select.value ? 'Форма закреплена: пользователи увидят её в разделе «Поддержка».' : 'Закрепление снято.';
++          save.disabled = false;
++        }).catch(function (err) {
++          result.dataset.type = 'error';
++          result.textContent = errorText(err);
++          save.disabled = false;
++        });
++      });
++      supportView.replaceChildren(
++        h('p', { class: 'ap-intro' }, 'Эта форма показывается всем пользователям в разделе «Поддержка». Имя и почту автора сервис добавляет сам. Подойдёт любая ваша анкета; создайте её на странице «Мои формы».'),
++        h('div', { class: 'ap-q' }, h('label', { for: 'assistant-support-pick' }, 'Форма поддержки'), select),
++        save, result);
++      if (!own.length) result.textContent = 'У вас пока нет анкет. Создайте анкету, затем вернитесь сюда.';
++    }).catch(function (err) { supportView.replaceChildren(empty(errorText(err))); });
+   }
+ 
+-  window.addEventListener('assistant:refresh', refreshBadge);
++  /* ---------- запуск ---------- */
+ 
++  window.addEventListener('assistant:refresh', function () {
++    state.support = null;
++    state.supportSent = false;
++    refreshUser();
++    refreshBadge();
++  });
++
++  renderHello();
+   refreshBadge();
++  refreshUser();
++
++  // переход по ссылке уведомления: /?assistant=support открывает окно сразу на нужном разделе
++  try {
++    var params = new URLSearchParams(window.location.search);
++    var wanted = params.get('assistant');
++    if (wanted && SECTIONS.indexOf(wanted) !== -1) {
++      params.delete('assistant');
++      var query = params.toString();
++      window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
++      window.setTimeout(function () { openPanel(wanted); }, 600);
++    }
++  } catch (e) { /* адрес не обязателен */ }
+ })();
+diff --git a/public/theme.js b/public/theme.js
+index 6762420..a479d0d 100644
+--- a/public/theme.js
++++ b/public/theme.js
+@@ -7,8 +7,9 @@
+  * до первой отрисовки и страница не «мигает».
+  *
+  * Выбор посетителя хранится в cookie на домене .nmchv.ru (общий для всех
+- * поддоменов) и дублируется в localStorage. Пока выбора нет — тема
+- * берётся из настроек системы (prefers-color-scheme).
++ * поддоменов) и дублируется в localStorage. Пока выбора нет — открывается
++ * тёмная тема (DEFAULT). Чтобы снова следовать настройкам системы
++ * (prefers-color-scheme), поставьте DEFAULT = 'system'.
+  *
+  * Кнопка — любой элемент с атрибутом data-theme-toggle. Обработчик
+  * делегированный, поэтому работает и для кнопок, которые рисует JavaScript.
+@@ -17,7 +18,7 @@
+   'use strict';
+ 
+   var KEY = 'nmchv-theme';
+-  var DEFAULT = 'system';                // 'system' | 'dark' | 'light'
++  var DEFAULT = 'dark';                  // 'system' | 'dark' | 'light'
+   var COLORS = { dark: '#08090b', light: '#f5f7fa' }; // для <meta name="theme-color">
+   var LABELS = {
+     ru: ['Включить светлую тему', 'Включить тёмную тему'],
+diff --git a/src/components/AssistantPanel.astro b/src/components/AssistantPanel.astro
+index 8a59208..4bb7ed3 100644
+--- a/src/components/AssistantPanel.astro
++++ b/src/components/AssistantPanel.astro
+@@ -1,306 +1,303 @@
+ ---
+-// AssistantPanel — открытая панель цифрового помощника (серверный рендеринг).
+-interface Props {
+-  open?: boolean;
+-}
++// Окно помощника в правом нижнем углу. Размер всегда один и тот же: меняется только содержимое, которое прокручивается внутри.
++// Наполнение рисует public/assistant-ui.js: разметка ниже статична, чтобы окно не «прыгало» при загрузке.
++interface Props { open?: boolean }
+ const { open = false } = Astro.props;
++
++const icons = {
++  home: '<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/>',
++  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
++  book: '<path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>',
++  chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
++};
++const tabs = [
++  { id: 'home', label: 'Главная', icon: icons.home },
++  { id: 'notifications', label: 'Уведомления', icon: icons.bell },
++  { id: 'help', label: 'Помощь', icon: icons.book },
++  { id: 'support', label: 'Поддержка', icon: icons.chat },
++];
+ ---
+ <div
+   id="assistant-panel"
+   class={`assistant-panel ${open ? 'assistant-panel--open' : ''}`}
+   hidden={!open}
+   role="dialog"
+-  aria-modal="true"
+-  aria-label="nmchv Assistant"
++  aria-modal="false"
++  aria-label="Помощник"
+ >
+-  <div class="assistant-panel-head">
+-    <div class="assistant-panel-avatar" aria-hidden="true">A</div>
+-    <div class="assistant-panel-title">
+-      <div class="assistant-panel-name">nmchv Assistant</div>
+-      <div class="assistant-panel-status" id="assistant-status">Цифровой помощник учителя</div>
+-    </div>
+-    <button class="assistant-panel-close" type="button" aria-label="Закрыть помощника">×</button>
+-  </div>
++  <header class="ap-head">
++    <span class="ap-mark" aria-hidden="true">
++      <svg viewBox="0 0 24 24" focusable="false"><path d="M4 20 L12 3 L20 20 M7.2 14.5 H16.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" /></svg>
++    </span>
++    <span class="ap-title">
++      <span class="ap-name">Помощник</span>
++      <span class="ap-status" id="assistant-status">Формы nmchv</span>
++    </span>
++    <button class="ap-close" type="button" aria-label="Закрыть помощника">
++      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
++    </button>
++  </header>
+ 
+-  <nav class="assistant-panel-nav" aria-label="Навигация помощника">
+-    <button class="assistant-nav-item assistant-nav-item--active" data-section="home" type="button">Главная</button>
+-    <button class="assistant-nav-item" data-section="notifications" type="button">Уведомления</button>
+-    <button class="assistant-nav-item" data-section="surveys" type="button">Мои анкеты</button>
+-    <button class="assistant-nav-item" data-section="help" type="button">Помощь</button>
+-    <button class="assistant-nav-item" data-section="support" type="button">Поддержка</button>
++  <nav class="ap-tabs" role="tablist" aria-label="Разделы помощника">
++    {tabs.map((t, i) => (
++      <button class={`ap-tab${i === 0 ? ' is-active' : ''}`} id={`assistant-tab-${t.id}`} data-section={t.id} type="button" role="tab" aria-selected={i === 0 ? 'true' : 'false'} aria-controls={`assistant-section-${t.id}`}>
++        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={t.icon} />
++        <span>{t.label}</span>
++        {t.id === 'notifications' && <i class="ap-tab-count" id="assistant-tab-count" hidden>0</i>}
++      </button>
++    ))}
++    <span class="ap-tab-line" id="assistant-tab-line" aria-hidden="true"></span>
+   </nav>
+ 
+-  <div class="assistant-panel-content">
+-    <section id="assistant-section-home" class="assistant-section assistant-section--active">
+-      <div class="assistant-greeting" id="assistant-greeting"></div>
+-      <div class="assistant-quick-actions">
+-        <button class="assistant-quick-btn" data-action="notifications" type="button">
+-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4"/></svg>
+-          <span class="assistant-quick-label">Уведомления</span>
+-        </button>
+-        <button class="assistant-quick-btn" data-action="surveys" type="button">
+-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6M9 10h6M9 14h6"/></svg>
+-          <span class="assistant-quick-label">Мои анкеты</span>
++  <div class="ap-body">
++    <section id="assistant-section-home" class="ap-section is-active" role="tabpanel" aria-labelledby="assistant-tab-home">
++      <div class="ap-hello">
++        <p class="ap-hello-title" id="assistant-hello">Здравствуйте!</p>
++        <p class="ap-hello-text" id="assistant-hello-text">Здесь собраны уведомления, помощь и связь с поддержкой.</p>
++      </div>
++      <div class="ap-block">
++        <div class="ap-block-head">
++          <h2>Последние уведомления</h2>
++          <button type="button" class="ap-link" data-go="notifications">Все</button>
++        </div>
++        <div class="ap-list" id="assistant-recent" aria-live="polite"><p class="ap-empty">Загрузка…</p></div>
++      </div>
++      <div class="ap-quick">
++        <button type="button" class="ap-quick-btn" data-go="notifications">
++          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={icons.bell} /><span>Уведомления</span>
+         </button>
+-        <button class="assistant-quick-btn" data-action="help" type="button">
+-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/></svg>
+-          <span class="assistant-quick-label">Инструкции</span>
++        <button type="button" class="ap-quick-btn" data-go="help">
++          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={icons.book} /><span>Помощь</span>
+         </button>
+-        <button class="assistant-quick-btn" data-action="support" type="button">
+-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
+-          <span class="assistant-quick-label">Поддержка</span>
++        <button type="button" class="ap-quick-btn" data-go="support">
++          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={icons.chat} /><span>Поддержка</span>
+         </button>
+       </div>
+     </section>
+ 
+-    <section id="assistant-section-notifications" class="assistant-section" hidden>
+-      <div class="assistant-section-head">
+-        <h2 class="assistant-section-title">Уведомления</h2>
+-        <button class="assistant-btn-markall" type="button">Прочитать все</button>
+-      </div>
+-      <div class="assistant-notifications-list" id="assistant-notifications-list">
+-        <div class="assistant-empty">Загрузка уведомлений…</div>
+-      </div>
+-    </section>
+-
+-    <section id="assistant-section-surveys" class="assistant-section" hidden>
+-      <div class="assistant-section-head">
+-        <h2 class="assistant-section-title">Мои анкеты</h2>
+-      </div>
+-      <div class="assistant-stats-grid" id="assistant-stats-grid">
+-        <div class="assistant-empty">Загрузка статистики…</div>
++    <section id="assistant-section-notifications" class="ap-section" role="tabpanel" aria-labelledby="assistant-tab-notifications" hidden>
++      <div class="ap-block-head">
++        <h2>Уведомления</h2>
++        <button type="button" class="ap-link ap-link-danger" id="assistant-clear" hidden>Удалить все</button>
+       </div>
++      <div class="ap-list" id="assistant-notifications-list" aria-live="polite"><p class="ap-empty">Загрузка…</p></div>
+     </section>
+ 
+-    <section id="assistant-section-help" class="assistant-section" hidden>
+-      <div class="assistant-section-head">
+-        <h2 class="assistant-section-title">Помощь и инструкции</h2>
+-      </div>
+-      <div class="assistant-help-list" id="assistant-help-list">
+-        <div class="assistant-empty">Загрузка инструкций…</div>
++    <section id="assistant-section-help" class="ap-section" role="tabpanel" aria-labelledby="assistant-tab-help" hidden>
++      <div class="ap-placeholder">
++        <span class="ap-placeholder-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" set:html={icons.book} /></span>
++        <h2>Помощь</h2>
++        <p>Раздел появится позже: здесь будут инструкции по работе с формами.</p>
+       </div>
+     </section>
+ 
+-    <section id="assistant-section-support" class="assistant-section" hidden>
+-      <div class="assistant-section-head">
+-        <h2 class="assistant-section-title">Обращение в поддержку</h2>
++    <section id="assistant-section-support" class="ap-section" role="tabpanel" aria-labelledby="assistant-tab-support" hidden>
++      <div class="ap-seg" id="assistant-support-modes" role="group" aria-label="Режим поддержки" hidden>
++        <button type="button" data-mode="write" aria-pressed="true">Написать</button>
++        <button type="button" data-mode="inbox" aria-pressed="false">Входящие</button>
++        <button type="button" data-mode="setup" aria-pressed="false">Форма</button>
+       </div>
+-      <form class="assistant-support-form" id="assistant-support-form">
+-        <div class="assistant-field">
+-          <label class="assistant-field-label">Категория</label>
+-          <select class="assistant-field-select" name="category" required>
+-            <option value="Техническая проблема">Техническая проблема</option>
+-            <option value="Ошибка при создании анкеты">Ошибка при создании анкеты</option>
+-            <option value="Проблема с публикацией">Проблема с публикацией</option>
+-            <option value="Проблема с результатами">Проблема с результатами</option>
+-            <option value="Предложение по улучшению">Предложение по улучшению</option>
+-            <option value="Другой вопрос">Другой вопрос</option>
+-          </select>
+-        </div>
+-        <div class="assistant-field">
+-          <label class="assistant-field-label">Заголовок</label>
+-          <input class="assistant-field-input" name="title" type="text" required maxlength="200" />
+-        </div>
+-        <div class="assistant-field">
+-          <label class="assistant-field-label">Описание</label>
+-          <textarea class="assistant-field-textarea" name="description" required maxlength="4000" rows="5"></textarea>
+-        </div>
+-        <div class="assistant-field">
+-          <label class="assistant-field-label">Связанная анкета (необязательно)</label>
+-          <input class="assistant-field-input" name="form_id" type="text" placeholder="ID анкеты" />
+-        </div>
+-        <button class="assistant-btn-submit" type="submit">Отправить обращение</button>
+-        <p class="assistant-form-status" id="assistant-form-status"></p>
+-      </form>
++      <div id="assistant-support-view"><p class="ap-empty">Загрузка…</p></div>
+     </section>
+   </div>
+ </div>
+ 
+ <style is:global>
+   #assistant-panel {
++    --ap-w: 400px;
++    --ap-h: 600px;
+     position: fixed;
+-    bottom: 96px;
+     right: 24px;
+-    width: 380px;
+-    max-height: 72vh;
+-    background: var(--color-surface);
+-    border: 1px solid var(--color-border);
+-    border-radius: var(--radius);
+-    box-shadow: var(--shadow-card);
++    bottom: 96px;
++    z-index: 1100;
+     display: flex;
+     flex-direction: column;
+-    z-index: 1100;
++    width: var(--ap-w);
++    height: min(var(--ap-h), calc(100dvh - 120px));
+     overflow: hidden;
++    background:
++      radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--color-accent) 14%, transparent), transparent 55%),
++      var(--color-surface);
++    border: 1px solid var(--color-border);
++    border-radius: var(--radius-sheet);
++    box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in srgb, var(--color-accent) 6%, transparent);
+     opacity: 0;
+     pointer-events: none;
+-    transform: translateY(20px);
+-    transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
++    transform: translateY(16px) scale(0.98);
++    transform-origin: 100% 100%;
++    transition: opacity 0.25s var(--ease), transform 0.35s var(--ease);
+   }
+   #assistant-panel[hidden] { display: none !important; }
+-  #assistant-panel.assistant-panel--open {
+-    opacity: 1;
+-    pointer-events: auto;
+-    transform: translateY(0);
++  #assistant-panel.assistant-panel--open { opacity: 1; pointer-events: auto; transform: none; }
++  /* с 3D-аватаром (96px) окно встаёт над ним */
++  .has-avatar-widget #assistant-panel {
++    bottom: calc(130px + env(safe-area-inset-bottom));
++    height: min(var(--ap-h), calc(100dvh - 160px));
+   }
+   @media (max-width: 520px) {
+-    #assistant-panel {
+-      bottom: 76px;
+-      right: 12px;
+-      left: 12px;
+-      width: auto;
+-      max-height: 60vh;
+-    }
++    #assistant-panel, .has-avatar-widget #assistant-panel { left: 12px; right: 12px; width: auto; }
++    #assistant-panel { bottom: 76px; height: min(var(--ap-h), calc(100dvh - 96px)); }
+   }
+ 
+-  .assistant-panel-head {
+-    display: flex;
+-    align-items: center;
+-    justify-content: space-between;
+-    padding: 14px 16px;
+-    border-bottom: 1px solid var(--color-border);
+-    flex: none;
++  /* шапка */
++  .ap-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px 16px; }
++  .ap-mark {
++    flex: none; display: grid; place-items: center; width: 38px; height: 38px;
++    border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); border-radius: 12px;
++    background: var(--accent-surface); color: var(--color-accent);
+   }
+-  .assistant-panel-avatar {
+-    width: 40px; height: 40px;
+-    border-radius: 50%;
+-    background: var(--color-accent);
+-    color: var(--on-accent);
+-    display: grid; place-items: center;
+-    font-weight: 600; font-size: 1.25rem;
+-    flex: none;
++  .ap-mark svg { width: 20px; height: 20px; }
++  .ap-title { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
++  .ap-name { font-weight: 600; font-size: 1rem; letter-spacing: -0.01em; color: var(--color-text-primary); }
++  .ap-status { font-size: 0.8rem; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++  .ap-close {
++    flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
++    border: 1px solid var(--color-border); border-radius: 50%; background: transparent; color: var(--color-text-secondary); cursor: pointer;
++    transition: color 0.25s var(--ease), border-color 0.25s var(--ease), background-color 0.25s var(--ease);
+   }
+-  .assistant-panel-title { flex: 1; min-width: 0; margin: 0 12px; }
+-  .assistant-panel-name { font-weight: 600; font-size: 1rem; color: var(--color-text-primary); }
+-  .assistant-panel-status { font-size: 0.82rem; color: var(--color-text-secondary); margin-top: 2px; }
+-  .assistant-panel-close {
+-    width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--color-border);
+-    background: var(--color-surface-elevated); color: var(--color-text-secondary);
+-    cursor: pointer; font-size: 1.25rem; line-height: 1; display: grid; place-items: center; padding: 0;
+-  }
+-  .assistant-panel-close:hover { background: var(--color-accent); color: var(--on-accent); border-color: var(--color-accent); }
++  .ap-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
++  .ap-close:hover { color: var(--color-text-primary); border-color: var(--color-accent); background: var(--color-surface-elevated); }
+ 
+-  .assistant-panel-nav {
+-    display: flex; gap: 0; border-bottom: 1px solid var(--color-border); flex: none;
+-    overflow-x: auto;
++  /* вкладки с бегущей линией */
++  .ap-tabs { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--color-border); }
++  .ap-tab {
++    position: relative; display: grid; justify-items: center; gap: 3px; padding: 9px 2px 8px;
++    border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; font-size: 0.7rem; font-weight: 500; line-height: 1.2;
++    transition: color 0.25s var(--ease), background-color 0.25s var(--ease);
+   }
+-  .assistant-nav-item {
+-    flex: 1 0 auto; padding: 10px 5px; border: none; background: transparent;
+-    color: var(--color-text-secondary); font-size: 0.76rem; font-weight: 500; cursor: pointer;
+-    border-bottom: 2px solid transparent; white-space: nowrap;
++  .ap-tab svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-tab:hover { color: var(--color-text-primary); background: var(--color-surface-elevated); }
++  .ap-tab.is-active { color: var(--color-accent-hover); }
++  .ap-tab-count {
++    position: absolute; top: 4px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
++    background: var(--color-danger); color: #fff; font-style: normal; font-size: 0.65rem; font-weight: 700; line-height: 16px; text-align: center;
+   }
+-  .assistant-nav-item--active { color: var(--color-accent); border-bottom-color: var(--color-accent); }
+-  .assistant-nav-item:hover { color: var(--color-text-primary); background: var(--color-surface-elevated); }
+-
+-  /* с 3D-аватаром (96px) панель встаёт над ним */
+-  .has-avatar-widget #assistant-panel {
+-    bottom: calc(130px + env(safe-area-inset-bottom));
+-    max-height: min(72vh, calc(100vh - 150px));
++  .ap-tab-line {
++    position: absolute; left: 0; bottom: -1px; width: 25%; height: 2px; background: var(--color-accent);
++    transform: translateX(var(--ap-line, 0%)); transition: transform 0.4s var(--ease);
+   }
+ 
+-  .assistant-panel-content {
+-    min-height: 0;
+-    flex: 1; overflow-y: auto; display: flex; flex-direction: column;
+-  }
+-  .assistant-section { display: none; padding: 16px; animation: assistant-fade 0.2s var(--ease) both; }
+-  .assistant-section--active { display: flex; flex-direction: column; gap: 14px; }
+-  @keyframes assistant-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
++  /* содержимое: размер окна не меняется, прокручивается только оно */
++  .ap-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
++  .ap-section { display: none; padding: 16px; }
++  .ap-section.is-active { display: flex; flex-direction: column; gap: 16px; animation: ap-in 0.3s var(--ease) both; }
++  @keyframes ap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+ 
+-  .assistant-greeting {
+-    font-size: 0.92rem; color: var(--color-text-secondary); line-height: 1.5;
+-    padding: 8px 12px; border-radius: var(--radius); background: var(--color-surface-elevated);
+-  }
+-  .assistant-quick-actions {
+-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+-  }
+-  .assistant-quick-btn {
+-    display: flex; flex-direction: column; align-items: center; gap: 6px;
+-    padding: 12px 8px; border: 1px solid var(--color-border); border-radius: var(--radius);
+-    background: transparent; color: var(--color-text-primary); cursor: pointer; font-size: 0.82rem;
+-  }
+-  .assistant-quick-btn:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); }
+-  .assistant-quick-icon { width: 22px; height: 22px; fill: none; stroke: var(--color-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-hello { padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background); }
++  .ap-hello-title { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
++  .ap-hello-title em { font-style: normal; color: var(--color-accent-hover); }
++  .ap-hello-text { margin: 6px 0 0; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
+ 
+-  .assistant-section-head {
+-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none;
+-    margin-bottom: 6px;
+-  }
+-  .assistant-section-title { font-size: 1rem; font-weight: 600; color: var(--color-text-primary); margin: 0; }
+-  .assistant-btn-markall {
+-    font-size: 0.78rem; padding: 4px 10px; border: 1px solid var(--color-border);
+-    border-radius: 6px; background: transparent; color: var(--color-accent); cursor: pointer;
+-  }
+-  .assistant-btn-markall:hover { background: var(--color-surface-elevated); }
++  .ap-block { display: flex; flex-direction: column; gap: 10px; }
++  .ap-block-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
++  .ap-block-head h2 { margin: 0; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); }
++  .ap-link { padding: 4px 2px; border: 0; background: none; color: var(--color-accent); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: color 0.25s var(--ease); }
++  .ap-link:hover { color: var(--color-accent-hover); }
++  .ap-link-danger { color: var(--color-danger); }
++  .ap-link-danger:hover { color: var(--color-danger); text-decoration: underline; text-underline-offset: 3px; }
+ 
+-  .assistant-notifications-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 300px; }
+-  .assistant-notification-item {
+-    display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
+-    border-radius: var(--radius); border: 1px solid transparent; cursor: pointer;
+-    background: var(--color-surface);
+-  }
+-  .assistant-notification-item.assistant-notification--unread {
+-    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+-    border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
++  .ap-list { display: flex; flex-direction: column; gap: 8px; }
++  .ap-empty { margin: 0; padding: 22px 12px; text-align: center; font-size: 0.85rem; color: var(--color-text-secondary); border: 1px dashed var(--color-border); border-radius: var(--radius-sheet); }
++
++  .ap-note {
++    position: relative; display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 2px 8px;
++    padding: 11px 10px 11px 14px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background);
++    transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease), opacity 0.3s var(--ease), transform 0.3s var(--ease);
+   }
+-  .assistant-notification-item:hover { border-color: var(--color-border); background: var(--color-surface-elevated); }
+-  .assistant-notification-title { font-size: 0.9rem; font-weight: 600; color: var(--color-text-primary); }
+-  .assistant-notification-body { font-size: 0.82rem; color: var(--color-text-secondary); }
+-  .assistant-notification-meta {
+-    display: flex; align-items: center; gap: 6px; margin-top: 4px;
+-    font-size: 0.72rem; color: var(--color-text-secondary);
++  .ap-note.is-unread { border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border)); background: color-mix(in srgb, var(--color-accent) 7%, var(--color-background)); }
++  .ap-note.is-unread::before { content: ''; position: absolute; left: 5px; top: 18px; width: 5px; height: 5px; border-radius: 50%; background: var(--color-accent); }
++  .ap-note.is-link { cursor: pointer; }
++  .ap-note.is-link:hover { border-color: var(--color-accent); }
++  .ap-note.is-leaving { opacity: 0; transform: translateX(16px); }
++  .ap-note-title { font-size: 0.9rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
++  .ap-note-body { grid-column: 1; font-size: 0.82rem; color: var(--color-text-secondary); line-height: 1.45; overflow-wrap: anywhere; }
++  .ap-note-time { grid-column: 1; margin-top: 3px; font-size: 0.72rem; color: var(--color-text-secondary); opacity: 0.85; }
++  .ap-note-del {
++    grid-column: 2; grid-row: 1 / span 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
++    border: 0; border-radius: 50%; background: transparent; color: var(--color-text-secondary); cursor: pointer;
++    transition: color 0.25s var(--ease), background-color 0.25s var(--ease);
+   }
+-  .assistant-notification-dot {
+-    width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent);
++  .ap-note-del svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-note-del:hover { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 12%, transparent); }
++
++  .ap-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; }
++  .ap-quick-btn {
++    display: grid; justify-items: center; gap: 6px; padding: 12px 6px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet);
++    background: transparent; color: var(--color-text-primary); font-size: 0.78rem; font-weight: 500; cursor: pointer;
++    transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease), transform 0.3s var(--ease);
+   }
++  .ap-quick-btn svg { width: 22px; height: 22px; fill: none; stroke: var(--color-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-quick-btn:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); transform: translateY(-2px); }
++
++  .ap-placeholder { margin: auto 0; display: grid; justify-items: center; gap: 10px; padding: 32px 16px; text-align: center; }
++  .ap-placeholder-icon { display: grid; place-items: center; width: 64px; height: 64px; border: 1px dashed color-mix(in srgb, var(--color-accent) 55%, var(--color-border)); border-radius: 20px; color: var(--color-accent); }
++  .ap-placeholder-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-placeholder h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
++  .ap-placeholder p { margin: 0; max-width: 24em; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
+ 
+-  .assistant-stats-grid {
+-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
++  /* поддержка */
++  .ap-seg { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-background); }
++  .ap-seg button { flex: 1; min-height: 32px; border: 0; border-radius: 999px; background: transparent; color: var(--color-text-secondary); font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: color 0.25s var(--ease), background-color 0.25s var(--ease); }
++  .ap-seg button[aria-pressed='true'] { background: var(--color-surface-elevated); color: var(--color-accent-hover); }
++  #assistant-support-view { display: flex; flex-direction: column; gap: 14px; }
++  .ap-author { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background); font-size: 0.8rem; color: var(--color-text-secondary); line-height: 1.4; }
++  .ap-author b { display: block; color: var(--color-text-primary); font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
++  .ap-author svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--color-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-form { display: flex; flex-direction: column; gap: 14px; }
++  .ap-intro { margin: 0; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
++  .ap-q { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
++  .ap-q legend, .ap-q > label { padding: 0; font-size: 0.85rem; font-weight: 600; line-height: 1.4; }
++  .ap-q legend i, .ap-q > label i { color: var(--color-danger); font-style: normal; }
++  .ap-q.is-invalid .ap-input, .ap-q.is-invalid .ap-opt { border-color: var(--color-danger); }
++  .ap-input {
++    width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-background);
++    color: var(--color-text-primary); font: inherit; font-size: 0.9rem; line-height: 1.45;
++    transition: border-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
+   }
+-  .assistant-stat-card {
+-    padding: 14px 12px; border-radius: var(--radius); background: var(--color-surface-elevated);
+-    border: 1px solid var(--color-border);
++  textarea.ap-input { min-height: 96px; resize: none; }
++  select.ap-input { height: 42px; padding-block: 0; cursor: pointer; }
++  .ap-input:hover { border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); }
++  .ap-input:focus { outline: 2px solid transparent; border-color: var(--color-accent); box-shadow: var(--ring); }
++  .ap-opt {
++    position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius);
++    background: var(--color-background); font-size: 0.88rem; cursor: pointer; transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease);
+   }
+-  .assistant-stat-value { font-size: 1.5rem; font-weight: 600; color: var(--color-accent); }
+-  .assistant-stat-label { font-size: 0.78rem; color: var(--color-text-secondary); margin-top: 2px; }
+-  .assistant-attention {
+-    padding: 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+-    border: 1px solid color-mix(in srgb, var(--color-danger) 35%, var(--color-border));
+-    font-size: 0.85rem; color: var(--color-text-primary);
++  .ap-opt:hover { border-color: var(--color-accent); }
++  .ap-opt input { accent-color: var(--color-accent); width: 16px; height: 16px; margin: 0; flex: none; }
++  .ap-opt:has(input:checked) { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 9%, var(--color-background)); }
++  .ap-opt:has(input:focus-visible) { outline: 2px solid var(--color-accent-hover); outline-offset: 2px; }
++  .ap-submit {
++    min-height: 44px; border: 0; border-radius: var(--radius); background: var(--color-accent); color: var(--on-accent); font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer;
++    transition: background-color 0.25s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease), opacity 0.2s var(--ease);
+   }
+-  .assistant-attention strong { display: block; margin-bottom: 4px; color: var(--color-danger); }
+-  .assistant-attention ul { margin: 0; padding-left: 16px; color: var(--color-text-secondary); font-size: 0.82rem; }
++  .ap-submit:hover { background: var(--color-accent-hover); transform: translateY(-1px); box-shadow: var(--glow); }
++  .ap-submit:disabled { opacity: 0.6; pointer-events: none; }
++  .ap-ghost { min-height: 40px; padding: 0 14px; border: 1px solid var(--color-border); border-radius: var(--radius); background: transparent; color: var(--color-text-primary); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease); }
++  .ap-ghost:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); }
++  .ap-result { min-height: 1.2em; margin: 0; font-size: 0.82rem; line-height: 1.4; color: var(--color-text-secondary); }
++  .ap-result[data-type='error'] { color: var(--color-danger); }
++  .ap-result[data-type='success'] { color: var(--color-success); }
++  .ap-done { display: grid; justify-items: center; gap: 10px; padding: 28px 12px; text-align: center; }
++  .ap-done svg { width: 52px; height: 52px; fill: none; stroke: var(--color-success); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++  .ap-done svg circle { stroke-dasharray: 1; animation: glyph-draw 0.8s var(--ease) both; }
++  .ap-done svg path { stroke-dasharray: 1; animation: glyph-draw 0.5s var(--ease) 0.5s both; }
++  .ap-done h3 { margin: 0; font-size: 1.05rem; }
++  .ap-done p { margin: 0; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
+ 
+-  .assistant-help-list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+-  .assistant-instruction-item {
+-    padding: 10px 12px; border-radius: var(--radius); background: var(--color-surface-elevated);
+-    border: 1px solid var(--color-border);
+-  }
+-  .assistant-instruction-category { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--color-accent); margin-bottom: 4px; }
+-  .assistant-instruction-title { font-size: 0.9rem; font-weight: 600; color: var(--color-text-primary); margin-bottom: 4px; }
+-  .assistant-instruction-content { font-size: 0.82rem; color: var(--color-text-secondary); line-height: 1.5; }
++  .ap-msg { padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background); }
++  .ap-msg.is-done { opacity: 0.6; }
++  .ap-msg-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
++  .ap-msg-who { font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
++  .ap-msg-time { flex: none; font-size: 0.72rem; color: var(--color-text-secondary); }
++  .ap-msg-mail { margin: 2px 0 8px; font-size: 0.78rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
++  .ap-msg dl { margin: 0; display: grid; gap: 6px; }
++  .ap-msg dt { font-size: 0.72rem; color: var(--color-text-secondary); }
++  .ap-msg dd { margin: 0; font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
++  .ap-msg-actions { margin-top: 10px; }
+ 
+-  .assistant-support-form { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 340px; }
+-  .assistant-field { display: flex; flex-direction: column; gap: 4px; }
+-  .assistant-field-label { font-size: 0.82rem; font-weight: 500; color: var(--color-text-secondary); }
+-  .assistant-field-input, .assistant-field-textarea, .assistant-field-select {
+-    width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--color-border);
+-    border-radius: var(--radius); background: var(--color-background); color: var(--color-text-primary);
+-    font: inherit; font-size: 0.9rem;
+-  }
+-  .assistant-field-textarea { height: auto; min-height: 90px; padding: 10px 12px; resize: vertical; }
+-  .assistant-field-select { cursor: pointer; }
+-  .assistant-btn-submit {
+-    margin-top: 6px; padding: 10px; border: none; border-radius: var(--radius);
+-    background: var(--color-accent); color: var(--on-accent); font: inherit; font-weight: 600;
+-    cursor: pointer;
+-  }
+-  .assistant-btn-submit:hover { background: var(--color-accent-hover); }
+-  .assistant-btn-submit:disabled { opacity: 0.6; pointer-events: none; }
+-  .assistant-form-status { font-size: 0.82rem; min-height: 1.2em; }
+-  .assistant-form-status { color: var(--color-text-secondary); }
+-  .assistant-empty { font-size: 0.85rem; color: var(--color-text-secondary); padding: 20px; text-align: center; }
+-  .assistant-panel-close, .assistant-nav-item, .assistant-btn-markall, .assistant-notification-item, .assistant-btn-submit, .assistant-field-input, .assistant-field-textarea, .assistant-field-select {
+-    transition: color 0.25s var(--ease), background-color 0.25s var(--ease), border-color 0.25s var(--ease);
++  @media (prefers-reduced-motion: reduce) {
++    #assistant-panel, .ap-tab-line, .ap-note, .ap-quick-btn { transition: none !important; }
++    .ap-section.is-active, .ap-done svg * { animation: none !important; }
++    .ap-done svg * { stroke-dashoffset: 0; }
+   }
+-  .assistant-quick-btn { transition: border-color 0.3s var(--ease), background-color 0.3s var(--ease), transform 0.3s var(--ease); }
+-  .assistant-quick-btn:hover { transform: translateY(-3px); }
+ </style>
+diff --git a/src/components/EcosystemScripts.astro b/src/components/EcosystemScripts.astro
+index 4ab266d..79cb575 100644
+--- a/src/components/EcosystemScripts.astro
++++ b/src/components/EcosystemScripts.astro
+@@ -10,6 +10,7 @@ const clientConfig = {
+   supabaseUrl: config.supabaseUrl,
+   supabaseAnonKey: config.supabaseAnonKey,
+   storageKey: config.authStorageKey,
++  loginOrigin: config.loginOrigin,
+ };
+ ---
+ <script is:inline define:vars={{ canonicalOrigin: site.origin, aliases: [bare, 'www.' + bare], clientConfig }}>
+diff --git a/src/components/FormsList.astro b/src/components/FormsList.astro
+index 7fdc1a5..d86f2d9 100644
+--- a/src/components/FormsList.astro
++++ b/src/components/FormsList.astro
+@@ -1,4 +1,6 @@
+ ---
++// Выбор типа формы. На широком экране вариант раскрывается при наведении или фокусе, на телефоне
++// это компактные строки. Каждый вариант целиком — ссылка, поэтому выбрать можно одним нажатием.
+ const forms = [
+   {
+     title: 'Анкета ученика',
+@@ -6,7 +8,7 @@ const forms = [
+     tags: ['Результаты по участникам', 'Срок приёма ответов'],
+     href: '/forms?kind=form',
+     action: 'Создать анкету',
+-    glyph: '<circle cx="24" cy="24" r="18"/><circle class="fill" cx="24" cy="24" r="8"/>',
++    glyph: '<circle pathLength="1" cx="24" cy="24" r="18"/><circle class="fill" cx="24" cy="24" r="8"/>',
+   },
+   {
+     title: 'Тест по предмету',
+@@ -14,7 +16,7 @@ const forms = [
+     tags: ['Таймер на прохождение', 'Срок приёма ответов'],
+     href: '/forms?kind=test',
+     action: 'Создать тест',
+-    glyph: '<rect x="7" y="7" width="34" height="34" rx="9"/><path d="m16 25 6 6 11-13"/>',
++    glyph: '<rect pathLength="1" x="7" y="7" width="34" height="34" rx="9"/><path pathLength="1" d="m16 25 6 6 11-13"/>',
+   },
+   {
+     title: 'Опрос обратной связи',
+@@ -22,7 +24,7 @@ const forms = [
+     tags: [],
+     href: '/forms?kind=form&anonymous=1',
+     action: 'Создать опрос',
+-    glyph: '<path d="M7 10h34v24H22l-9 7v-7H7z"/><path d="M16 19h16M16 26h10"/>',
++    glyph: '<path pathLength="1" d="M7 10h34v24H22l-9 7v-7H7z"/><path pathLength="1" d="M16 19h16M16 26h10"/>',
+   },
+ ];
+ ---
+@@ -31,21 +33,42 @@ const forms = [
+     <div class="section-head" data-reveal>
+       <span class="section-index">01</span>
+       <h2 id="forms-title">Что вы хотите создать?</h2>
++      <p>Выберите подходящий вариант — форму можно создать в одно нажатие.</p>
+     </div>
+-    <div class="kinds">
++    <div class="picker" id="picker" data-reveal>
+       {forms.map((f, i) => (
+-        <div data-reveal style={`--d:${i * 80}ms`}>
+-        <article class="kind">
+-          <div class="kind-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></div>
+-          <div class="kind-text">
+-            <h3>{f.title}</h3>
+-            <p>{f.desc}</p>
+-            {f.tags.length > 0 && <ul>{f.tags.map((t) => <li>{t}</li>)}</ul>}
+-          </div>
+-          <div class="kind-action"><a href={f.href} class="kind-go">{f.action}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a></div>
+-        </article>
+-        </div>
++        <a class={`pick${i === 0 ? ' is-active' : ''}`} href={f.href}>
++          <span class="pick-index" aria-hidden="true">0{i + 1}</span>
++          <span class="pick-glyph" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" set:html={f.glyph} /></span>
++          <span class="pick-body">
++            <span class="pick-title">{f.title}</span>
++            <span class="pick-more">
++              <span class="pick-more-inner">
++                <span class="pick-desc">{f.desc}</span>
++                {f.tags.length > 0 && (
++                  <span class="pick-tags">{f.tags.map((t) => <span class="pick-tag">{t}</span>)}</span>
++                )}
++              </span>
++            </span>
++          </span>
++          <span class="pick-go">
++            <span class="pick-go-label">{f.action}</span>
++            <span class="pick-go-arrow" aria-hidden="true">
++              <svg viewBox="0 0 24 24" focusable="false"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
++            </span>
++          </span>
++        </a>
+       ))}
+     </div>
+   </div>
+ </section>
++
++<script>
++  // Раскрывается вариант, на который навели мышь или перешли с клавиатуры; последний выбранный остаётся раскрытым.
++  const picks = Array.from(document.querySelectorAll<HTMLElement>('#picker .pick'));
++  const activate = (target: HTMLElement) => picks.forEach((pick) => pick.classList.toggle('is-active', pick === target));
++  for (const pick of picks) {
++    pick.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') activate(pick); });
++    pick.addEventListener('focus', () => activate(pick));
++  }
++</script>
+diff --git a/src/components/Header.astro b/src/components/Header.astro
+index 6b9d71d..d7d6254 100644
+--- a/src/components/Header.astro
++++ b/src/components/Header.astro
+@@ -16,9 +16,8 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' :
+     <div class="header-actions">
+       <nav class="nav" aria-label="Основная навигация">
+         <a href="/" data-nav="home" aria-current={current('/')}>Главная</a>
+-        <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
+-        <a href={config.mainOrigin} target="_blank" rel="noopener noreferrer" data-nav="main">Основной сайт</a>
+         <a href={config.loginOrigin} target="_blank" rel="noopener noreferrer" data-nav="cabinet">Личный кабинет</a>
++        <a href="/my" data-nav="create" aria-current={current('/my')} hidden>Мои формы</a>
+       </nav>
+       <ThemeToggle lang="ru" />
+     </div>
+@@ -26,7 +25,7 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' :
+ </header>
+ 
+ <script>
+-  import { observeAuth, type AuthResult } from '../lib/auth';
++  import { observeAuth, resolveAuth, type AuthResult } from '../lib/auth';
+   import { supabase } from '../lib/supabase';
+   import { canCreateForms } from '../lib/roles';
+   import { initAvatarWidget } from '../lib/avatar';
+@@ -34,6 +33,13 @@ const current = (href: string): 'page' | undefined => (path === href ? 'page' :
+   // Помощник получает токен через мост: supabase-js сам обновляет сессию, копию в localStorage не читаем.
+   const bridge = (window.NMCHV_FORMS_CONFIG ??= {} as NonNullable<Window['NMCHV_FORMS_CONFIG']>);
+   bridge.getAccessToken = async () => (await supabase.auth.getSession()).data.session?.access_token ?? null;
++  // Имя для приветствия в окне помощника: то, что человек указал в личном кабинете.
++  bridge.getUser = async () => {
++    const result = await resolveAuth();
++    const user = result.user;
++    if (!user) return null;
++    return { name: user.display_name, role: user.role };
++  };
+ 
+   initAvatarWidget();
+ 
+diff --git a/src/components/Hero.astro b/src/components/Hero.astro
+index f620d95..7257865 100644
+--- a/src/components/Hero.astro
++++ b/src/components/Hero.astro
+@@ -1,25 +1,110 @@
+ ---
+-import SampleSheet from './SampleSheet.astro';
++// Первый блок главной: живая анимация на фоне и персональное приветствие по имени из личного кабинета.
+ ---
+-<section class="home-top" aria-labelledby="hero-title">
+-  <div class="container home-top-grid">
+-    <div>
+-      <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
+-      <h1 id="hero-title" data-reveal style="--d:80ms">Анкеты и тесты <span>для ваших уроков</span></h1>
+-      <p class="lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
+-      <div data-reveal style="--d:280ms">
++<section class="home-top" id="home-top" data-greet="loading" aria-labelledby="hero-title">
++  <canvas class="hero-canvas" id="hero-canvas" aria-hidden="true"></canvas>
++  <div class="container home-top-inner">
++    <p class="eyebrow" data-reveal>Сервис форм nmchv</p>
++    <h1 id="hero-title" data-reveal style="--d:80ms">
++      <span class="hero-greet hero-swap" id="hero-greet">Анкеты и тесты</span>
++      <span class="hero-sub hero-swap" id="hero-sub">для ваших уроков</span>
++    </h1>
++    <p class="lead hero-swap" id="hero-lead" data-reveal style="--d:200ms">Составьте вопросы, отправьте ссылку ученикам и соберите ответы в одном месте. Чтобы создавать формы, войдите в аккаунт учителя.</p>
++    <div data-reveal style="--d:280ms">
+       <div id="auth-controls" class="auth-controls" data-state="loading">
+         <button type="button" id="auth-btn" class="btn when-guest">Войти через nmchv</button>
+         <a href="#forms" class="btn btn-ghost home-pick">Выбрать тип формы</a>
+         <span id="user-role" class="user-role when-user"></span>
+         <a href="/cabinet" class="btn btn-ghost btn-sm when-user">Личный кабинет</a>
+-        <a href="/forms?kind=form&anonymous=1" class="btn when-user">Создать форму обратной связи</a>
++        <a href="/forms?kind=form&anonymous=1" id="hero-create" class="btn when-user">Создать форму обратной связи</a>
+         <button type="button" id="logout-btn" class="btn btn-ghost btn-sm when-user">Выйти</button>
+       </div>
+-      </div>
+-    </div>
+-    <div data-reveal style="--d:200ms">
+-      <SampleSheet />
+     </div>
+   </div>
+ </section>
++
++<script>
++  import { observeAuth, signOut, type AuthResult } from '../lib/auth';
++  import { initiateSSO } from '../lib/sso';
++  import { canCreateForms, roleLabel } from '../lib/roles';
++  import { el } from '../lib/dom';
++  import { startHeroArt } from '../lib/hero-art';
++
++  const root = document.getElementById('home-top') as HTMLElement;
++  const canvas = document.getElementById('hero-canvas') as HTMLCanvasElement;
++  const greet = document.getElementById('hero-greet') as HTMLElement;
++  const sub = document.getElementById('hero-sub') as HTMLElement;
++  const lead = document.getElementById('hero-lead') as HTMLElement;
++  const controls = document.getElementById('auth-controls') as HTMLElement;
++  const roleChip = document.getElementById('user-role') as HTMLElement;
++  const createLink = document.getElementById('hero-create') as HTMLElement;
++  const loginButton = document.getElementById('auth-btn');
++  const logoutButton = document.getElementById('logout-btn');
++
++  const GUEST = {
++    greet: greet.textContent ?? '',
++    sub: sub.textContent ?? '',
++    lead: lead.textContent ?? '',
++  };
++
++  startHeroArt(canvas, root);
++
++  function hello(): string {
++    const hour = new Date().getHours();
++    if (hour >= 23 || hour < 5) return 'Доброй ночи';
++    if (hour < 12) return 'Доброе утро';
++    if (hour < 18) return 'Добрый день';
++    return 'Добрый вечер';
++  }
++
++  /** Имя из личного кабинета; если оно не заполнено и осталась только почта, берём часть до «@». */
++  function shownName(displayName: string): string {
++    const name = displayName.trim();
++    if (!name || name === 'Пользователь') return '';
++    return name.includes('@') ? name.split('@')[0] : name;
++  }
++
++  function show(state: 'guest' | 'user', result?: AuthResult) {
++    root.dataset.greet = state;
++    controls.dataset.state = state;
++
++    if (state === 'guest' || !result?.user) {
++      greet.textContent = GUEST.greet;
++      sub.textContent = GUEST.sub;
++      lead.textContent = GUEST.lead;
++      return;
++    }
++
++    const user = result.user;
++    const name = shownName(user.display_name);
++    greet.replaceChildren(name ? `${hello()}, ` : hello(), ...(name ? [el('em', { class: 'hero-name' }, name)] : []));
++    roleChip.textContent = result.code === 'role_missing' ? 'Роль не назначена' : roleLabel(user.role);
++
++    if (canCreateForms(user.role)) {
++      sub.textContent = 'Что создаём сегодня?';
++      lead.textContent = 'Выберите тип формы ниже или загляните в «Мои формы»: там ответы и результаты.';
++      createLink.hidden = false;
++    } else {
++      sub.textContent = 'Рады видеть вас снова.';
++      lead.textContent = 'Анкеты и тесты открываются по короткой ссылке от учителя, например GEO7K2.';
++      createLink.hidden = true;
++    }
++  }
++
++  function render(result: AuthResult) {
++    if (result.status === 'error') {
++      // сбой сети не выход из аккаунта: оставляем то, что уже показано; при первой загрузке — нейтральный вид
++      if (root.dataset.greet === 'loading') show('guest');
++      return;
++    }
++    if (result.status === 'authenticated' && result.user) show('user', result);
++    else show('guest');
++  }
++
++  loginButton?.addEventListener('click', () => { void initiateSSO(); });
++  logoutButton?.addEventListener('click', () => { void signOut(); });
++
++  // если проверка сессии зависла, текст не должен оставаться скрытым
++  const fallback = window.setTimeout(() => { if (root.dataset.greet === 'loading') show('guest'); }, 2500);
++  observeAuth((result) => { window.clearTimeout(fallback); render(result); });
++</script>
+diff --git a/src/components/SampleSheet.astro b/src/components/SampleSheet.astro
+deleted file mode 100644
+index b7289c4..0000000
+--- a/src/components/SampleSheet.astro
++++ /dev/null
+@@ -1,64 +0,0 @@
+----
+-// Живой пример на главной: показывает, чем анкета отличается от теста. Ничего не отправляет.
+-const options = ['5', '6', '8'];
+----
+-<section class="sample" id="sample" aria-label="Пример вопроса">
+-  <div class="sample-body">
+-    <div class="sample-modes" role="group" aria-label="Что показать">
+-      <button type="button" data-mode="test" aria-pressed="true">Тест</button>
+-      <button type="button" data-mode="form" aria-pressed="false">Анкета</button>
+-    </div>
+-    <fieldset>
+-      <legend id="sample-question">Сколько сторон у шестиугольника?</legend>
+-      <div id="sample-options">
+-        {options.map((o, i) => (
+-          <label class="bubble"><input type="radio" name="sample" value={i} /><i aria-hidden="true"></i><span>{o}</span><small></small></label>
+-        ))}
+-      </div>
+-    </fieldset>
+-    <p class="sample-result" id="sample-result" role="status">Это пример: выберите ответ. Никуда он не отправится.</p>
+-  </div>
+-</section>
+-
+-<script>
+-  const sheet = document.getElementById('sample') as HTMLElement;
+-  const question = document.getElementById('sample-question') as HTMLElement;
+-  const result = document.getElementById('sample-result') as HTMLElement;
+-  const rows = Array.from(sheet.querySelectorAll<HTMLElement>('.bubble'));
+-  const samples = {
+-    test: { question: 'Сколько сторон у шестиугольника?', options: ['5', '6', '8'], correct: 1 },
+-    form: { question: 'Как вам удобнее выполнять задания?', options: ['Самостоятельно', 'В паре', 'В группе'], correct: -1 },
+-  };
+-  let mode: keyof typeof samples = 'test';
+-
+-  function paint() {
+-    const picked = rows.findIndex((r) => r.querySelector('input')!.checked);
+-    const { correct } = samples[mode];
+-    rows.forEach((row, i) => {
+-      const right = mode === 'test' && picked >= 0 && i === correct;
+-      const wrong = mode === 'test' && i === picked && i !== correct;
+-      row.classList.toggle('is-right', right);
+-      row.classList.toggle('is-wrong', wrong);
+-      row.querySelector('small')!.textContent = right ? 'правильный' : wrong ? 'неверно' : '';
+-    });
+-    if (picked < 0) result.textContent = 'Это пример: выберите ответ. Никуда он не отправится.';
+-    else if (mode === 'test') result.textContent = 'В настоящем тесте правильный ответ виден только после сдачи всей работы.';
+-    else result.textContent = 'В анкете нет верных и неверных ответов. Их увидит только автор.';
+-  }
+-
+-  sheet.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((button) => {
+-    button.addEventListener('click', () => {
+-      mode = button.dataset.mode as keyof typeof samples;
+-      sheet.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+-      question.textContent = samples[mode].question;
+-      rows.forEach((row, i) => {
+-        row.querySelector('span')!.textContent = samples[mode].options[i];
+-        row.querySelector('input')!.checked = false;
+-      });
+-      paint();
+-    });
+-  });
+-  rows.forEach((row) => row.querySelector('input')!.addEventListener('change', paint));
+-  // браузер может восстановить выбор после возврата на страницу
+-  rows.forEach((row) => { row.querySelector('input')!.checked = false; });
+-</script>
+diff --git a/src/env.d.ts b/src/env.d.ts
+index e8853c5..4a103db 100644
+--- a/src/env.d.ts
++++ b/src/env.d.ts
+@@ -6,6 +6,8 @@ interface Window {
+     supabaseUrl: string;
+     supabaseAnonKey: string;
+     storageKey: string;
++    loginOrigin?: string;
+     getAccessToken?: () => Promise<string | null>;
++    getUser?: () => Promise<{ name: string; role: string | null } | null>;
+   };
+ }
+diff --git a/src/layouts/Base.astro b/src/layouts/Base.astro
+index fbd7fe1..fc0e4f6 100644
+--- a/src/layouts/Base.astro
++++ b/src/layouts/Base.astro
+@@ -11,7 +11,7 @@ const {
+ } = Astro.props;
+ ---
+ <!doctype html>
+-<html lang="ru">
++<html lang="ru" data-theme="dark">
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+diff --git a/src/lib/hero-art.ts b/src/lib/hero-art.ts
+new file mode 100644
+index 0000000..1986900
+--- /dev/null
++++ b/src/lib/hero-art.ts
+@@ -0,0 +1,239 @@
++// Живой фон главной страницы: «ответы» — точки, которые плавно дрейфуют и соединяются линиями.
++// Время от времени по сети пробегает волна, как будто приходят новые результаты; курсор притягивает точки,
++// нажатие запускает волну. Цвета берутся из CSS-переменных темы. Анимация стоит, когда блок не виден,
++// вкладка скрыта или в системе включено «уменьшить движение» (тогда рисуется один спокойный кадр).
++
++interface Dot { x: number; y: number; vx: number; vy: number; r: number; glow: number; ring: boolean }
++interface Pulse { x: number; y: number; r: number; max: number; speed: number }
++
++const LINK = 150;            // расстояние, на котором точки соединяются линией
++const POINTER_RADIUS = 190;  // радиус притяжения курсора
++const MAX_SPEED = 0.04;      // пикселей в миллисекунду
++
++const random = (min: number, max: number) => min + Math.random() * (max - min);
++
++export function startHeroArt(canvas: HTMLCanvasElement, host: HTMLElement): () => void {
++  const ctx = canvas.getContext('2d');
++  if (!ctx) return () => {};
++
++  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
++  const dots: Dot[] = [];
++  const pulses: Pulse[] = [];
++  const pointer = { x: 0, y: 0, active: false };
++  let width = 1;
++  let height = 1;
++  let raf = 0;
++  let last = 0;
++  let nextPulse = 700;
++  let onScreen = true;
++  let running = false;
++  let colors = readColors();
++
++  function readColors() {
++    const style = getComputedStyle(document.documentElement);
++    const pick = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
++    return { accent: pick('--color-accent', '#5b8def'), soft: pick('--color-accent-hover', '#a5c4ff') };
++  }
++
++  function makeDot(index: number): Dot {
++    const angle = Math.random() * Math.PI * 2;
++    const speed = random(0.008, 0.026);
++    return {
++      x: random(0, width), y: random(0, height),
++      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
++      r: random(1.2, 2.6), glow: 0, ring: index % 9 === 0,
++    };
++  }
++
++  function resize() {
++    const rect = host.getBoundingClientRect();
++    width = Math.max(1, Math.round(rect.width));
++    height = Math.max(1, Math.round(rect.height));
++    const ratio = Math.min(window.devicePixelRatio || 1, 2);
++    canvas.width = Math.round(width * ratio);
++    canvas.height = Math.round(height * ratio);
++    ctx!.setTransform(ratio, 0, 0, ratio, 0, 0);
++    const target = Math.max(24, Math.min(84, Math.round((width * height) / 16000)));
++    while (dots.length < target) dots.push(makeDot(dots.length));
++    dots.length = Math.min(dots.length, target);
++    for (const dot of dots) {
++      dot.x = Math.min(dot.x, width);
++      dot.y = Math.min(dot.y, height);
++    }
++  }
++
++  function spawnPulse(x: number, y: number) {
++    if (pulses.length >= 4) pulses.shift();
++    pulses.push({ x, y, r: 0, max: random(260, 380), speed: random(0.16, 0.24) });
++  }
++
++  function step(dt: number) {
++    const decay = Math.pow(0.9965, dt);
++    for (const dot of dots) {
++      if (pointer.active) {
++        const dx = pointer.x - dot.x;
++        const dy = pointer.y - dot.y;
++        const dist = Math.hypot(dx, dy);
++        if (dist < POINTER_RADIUS && dist > 1) {
++          const near = 1 - dist / POINTER_RADIUS;
++          const pull = near * 0.00006 * dt;
++          dot.vx += (dx / dist) * pull;
++          dot.vy += (dy / dist) * pull;
++          dot.glow = Math.max(dot.glow, near * 0.6);
++        }
++      }
++      const speed = Math.hypot(dot.vx, dot.vy);
++      if (speed > MAX_SPEED) {
++        dot.vx = (dot.vx / speed) * MAX_SPEED;
++        dot.vy = (dot.vy / speed) * MAX_SPEED;
++      }
++      dot.x += dot.vx * dt;
++      dot.y += dot.vy * dt;
++      if (dot.x < -10) dot.x = width + 10; else if (dot.x > width + 10) dot.x = -10;
++      if (dot.y < -10) dot.y = height + 10; else if (dot.y > height + 10) dot.y = -10;
++      dot.glow *= decay;
++    }
++
++    for (let i = pulses.length - 1; i >= 0; i--) {
++      const pulse = pulses[i];
++      pulse.r += pulse.speed * dt;
++      if (pulse.r > pulse.max) { pulses.splice(i, 1); continue; }
++      for (const dot of dots) {
++        if (Math.abs(Math.hypot(dot.x - pulse.x, dot.y - pulse.y) - pulse.r) < 14) dot.glow = 1;
++      }
++    }
++
++    nextPulse -= dt;
++    if (nextPulse <= 0 && dots.length) {
++      const dot = dots[Math.floor(Math.random() * dots.length)];
++      spawnPulse(dot.x, dot.y);
++      nextPulse = random(1600, 3200);
++    }
++  }
++
++  function draw() {
++    const c = ctx!;
++    c.clearRect(0, 0, width, height);
++    c.lineWidth = 1;
++
++    c.strokeStyle = colors.accent;
++    for (let i = 0; i < dots.length; i++) {
++      const a = dots[i];
++      for (let j = i + 1; j < dots.length; j++) {
++        const b = dots[j];
++        const dx = a.x - b.x;
++        const dy = a.y - b.y;
++        const d2 = dx * dx + dy * dy;
++        if (d2 > LINK * LINK) continue;
++        const k = 1 - Math.sqrt(d2) / LINK;
++        c.globalAlpha = Math.min(0.9, k * k * 0.34 + ((a.glow + b.glow) / 2) * k * 0.5);
++        c.beginPath();
++        c.moveTo(a.x, a.y);
++        c.lineTo(b.x, b.y);
++        c.stroke();
++      }
++    }
++
++    for (const dot of dots) {
++      if (dot.glow > 0.08) {
++        c.globalAlpha = dot.glow * 0.16;
++        c.fillStyle = colors.soft;
++        c.beginPath();
++        c.arc(dot.x, dot.y, dot.r * 5, 0, Math.PI * 2);
++        c.fill();
++      }
++      c.globalAlpha = 0.38 + dot.glow * 0.55;
++      c.fillStyle = dot.glow > 0.3 ? colors.soft : colors.accent;
++      c.beginPath();
++      c.arc(dot.x, dot.y, dot.r * (1 + dot.glow * 0.7), 0, Math.PI * 2);
++      c.fill();
++      if (dot.ring) {
++        c.globalAlpha = 0.3 + dot.glow * 0.4;
++        c.strokeStyle = colors.accent;
++        c.beginPath();
++        c.arc(dot.x, dot.y, dot.r + 4.5, 0, Math.PI * 2);
++        c.stroke();
++      }
++    }
++
++    c.strokeStyle = colors.soft;
++    for (const pulse of pulses) {
++      c.globalAlpha = 0.2 * (1 - pulse.r / pulse.max);
++      c.beginPath();
++      c.arc(pulse.x, pulse.y, pulse.r, 0, Math.PI * 2);
++      c.stroke();
++    }
++    c.globalAlpha = 1;
++  }
++
++  function frame(now: number) {
++    raf = 0;
++    if (!running) return;
++    const dt = Math.min(48, now - last || 16);
++    last = now;
++    step(dt);
++    draw();
++    raf = requestAnimationFrame(frame);
++  }
++
++  function update() {
++    const shouldRun = onScreen && !document.hidden && !motion.matches;
++    if (shouldRun && !running) {
++      running = true;
++      last = performance.now();
++      raf = requestAnimationFrame(frame);
++    } else if (!shouldRun && running) {
++      running = false;
++      cancelAnimationFrame(raf);
++      raf = 0;
++    }
++    if (!shouldRun) draw();
++  }
++
++  const toLocal = (event: PointerEvent) => {
++    const rect = host.getBoundingClientRect();
++    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
++  };
++  const onMove = (event: PointerEvent) => {
++    if (event.pointerType === 'touch') return;
++    Object.assign(pointer, toLocal(event), { active: true });
++  };
++  const onLeave = () => { pointer.active = false; };
++  const onDown = (event: PointerEvent) => {
++    const { x, y } = toLocal(event);
++    spawnPulse(x, y);
++  };
++  const onTheme = () => { colors = readColors(); if (!running) draw(); };
++
++  const resizeObserver = new ResizeObserver(() => { resize(); if (!running) draw(); });
++  const visibilityObserver = new IntersectionObserver((entries) => {
++    onScreen = entries.some((entry) => entry.isIntersecting);
++    update();
++  });
++
++  resize();
++  draw();
++  canvas.classList.add('is-ready');
++  resizeObserver.observe(host);
++  visibilityObserver.observe(host);
++  host.addEventListener('pointermove', onMove);
++  host.addEventListener('pointerleave', onLeave);
++  host.addEventListener('pointerdown', onDown);
++  document.addEventListener('visibilitychange', update);
++  window.addEventListener('nmchv:themechange', onTheme);
++  motion.addEventListener('change', update);
++  update();
++
++  return () => {
++    running = false;
++    cancelAnimationFrame(raf);
++    resizeObserver.disconnect();
++    visibilityObserver.disconnect();
++    host.removeEventListener('pointermove', onMove);
++    host.removeEventListener('pointerleave', onLeave);
++    host.removeEventListener('pointerdown', onDown);
++    document.removeEventListener('visibilitychange', update);
++    window.removeEventListener('nmchv:themechange', onTheme);
++    motion.removeEventListener('change', update);
++  };
++}
+diff --git a/src/styles/global.css b/src/styles/global.css
+index 684562f..9ab0b4d 100644
+--- a/src/styles/global.css
++++ b/src/styles/global.css
+@@ -211,7 +211,6 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+   .nav { gap: 12px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+   .nav::-webkit-scrollbar { display: none; }
+   .nav a { white-space: nowrap; font-size: 0.8125rem; }
+-  .nav a[data-nav='main'] { display: none; }
+   .theme-toggle { width: 40px; height: 40px; }
+ }
+ @media (max-width: 359px) {
+@@ -240,9 +239,9 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ 
+ /* ---------- Главная: первый экран ---------- */
+ .home-top {
+-  position: relative; display: flex; align-items: center; overflow: hidden;
+-  min-height: min(720px, calc(100svh - var(--header-h)));
+-  padding-block: clamp(40px, 8vh, 96px);
++  position: relative; display: flex; align-items: center; overflow: hidden; isolation: isolate;
++  min-height: min(760px, calc(100svh - var(--header-h)));
++  padding-block: clamp(48px, 10vh, 120px);
+ }
+ .home-top::before {
+   content: '';
+@@ -257,7 +256,16 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+   pointer-events: none;
+   transform: translateY(-50%);
+ }
+-.home-top-grid { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: clamp(32px, 6vw, 80px); align-items: center; }
++/* живой фон: рисуется в src/lib/hero-art.ts */
++.hero-canvas {
++  position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%;
++  pointer-events: none; opacity: 0; transition: opacity 1.4s var(--ease);
++  -webkit-mask-image: linear-gradient(to bottom, #000 66%, transparent);
++  mask-image: linear-gradient(to bottom, #000 66%, transparent);
++}
++.hero-canvas.is-ready { opacity: 1; }
++.home-top-inner { position: relative; z-index: 1; }
++.home-top-inner > * { max-width: 46rem; }
+ .eyebrow {
+   display: inline-flex; align-items: center; gap: 12px;
+   font-size: var(--fs-small);
+@@ -268,7 +276,15 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+   content: ''; width: 32px; height: 1px; background: var(--color-accent);
+ }
+ .home-top h1 { margin-top: 28px; font-size: clamp(2.5rem, 1.4rem + 4vw, 4.5rem); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+-.home-top h1 span { display: block; color: var(--color-text-secondary); font-weight: 500; }
++.home-top h1 span { display: block; }
++.hero-greet { color: var(--color-text-primary); overflow-wrap: anywhere; }
++.hero-sub { color: var(--color-text-secondary); font-weight: 500; }
++.hero-name { font-style: normal; color: var(--color-accent-hover); }
++.home-top[data-greet='user'] h1 { font-size: clamp(2.2rem, 1.2rem + 3.4vw, 3.9rem); }
++/* пока неизвестно, кто пришёл, приветствие не показываем, чтобы текст не «перескакивал» */
++.js .home-top[data-greet='loading'] .hero-swap { visibility: hidden; }
++.home-top:not([data-greet='loading']) .hero-greet,
++.home-top:not([data-greet='loading']) .hero-sub { animation: fade-up 0.6s var(--ease) both; }
+ .lead { margin-top: 24px; max-width: 34em; font-size: clamp(1.05rem, 1rem + 0.4vw, 1.3rem); color: var(--color-text-secondary); text-wrap: pretty; }
+ 
+ .auth-controls { margin-top: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@@ -285,42 +301,6 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ }
+ .user-role::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
+ 
+-/* Пример бланка */
+-.sample {
+-  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--color-accent) 10%, transparent), transparent 62%), var(--color-surface);
+-  border: 1px solid var(--color-border); border-radius: var(--radius-sheet);
+-  box-shadow: var(--shadow-card); overflow: hidden; min-width: 0;
+-}
+-.js .sample { animation: art-float 8s ease-in-out 1.8s infinite; }
+-.sample:hover, .sample:focus-within { animation-play-state: paused; }
+-.sample-body { padding: clamp(20px, 3vw, 28px); }
+-.sample-modes { display: flex; flex-wrap: wrap; gap: 8px; }
+-.sample-modes button {
+-  min-height: 42px; padding: 0 18px; border: 1px solid var(--color-border); border-radius: 999px; background: transparent;
+-  font-size: var(--fs-small); color: var(--color-text-secondary); cursor: pointer;
+-  transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease), color 0.25s var(--ease);
+-}
+-.sample-modes button:hover, .sample-modes button[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-surface-elevated); color: var(--color-accent-hover); }
+-.sample fieldset { margin: 24px 0 0; padding: 0; border: 0; min-width: 0; }
+-.sample legend { padding: 0; margin-bottom: 12px; font-size: 1.2rem; font-weight: 600; line-height: 1.35; letter-spacing: -0.015em; }
+-.bubble {
+-  position: relative; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 14px; margin-top: 8px;
+-  border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-background); cursor: pointer;
+-  transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease), transform 0.25s var(--ease);
+-}
+-.bubble:hover { border-color: var(--color-accent); transform: translateX(4px); }
+-.bubble input { position: absolute; opacity: 0; pointer-events: none; }
+-.bubble i { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--color-text-secondary); transition: box-shadow 0.25s var(--ease), background-color 0.25s var(--ease), border-color 0.25s var(--ease); }
+-.bubble:has(input:focus-visible) { outline: 2px solid var(--color-accent-hover); outline-offset: 2px; }
+-.bubble:has(input:checked) { border-color: var(--color-accent); }
+-.bubble input:checked ~ i { background: var(--color-accent); border-color: var(--color-accent); box-shadow: inset 0 0 0 4px var(--color-background); }
+-.bubble small { margin-left: auto; font-size: 0.78rem; font-weight: 600; }
+-.bubble.is-right, .bubble.is-right:has(input:checked) { border-color: var(--color-success); background: color-mix(in srgb, var(--color-success) 12%, transparent); }
+-.bubble.is-right small { color: var(--color-success); }
+-.bubble.is-wrong, .bubble.is-wrong:has(input:checked) { border-color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 12%, transparent); }
+-.bubble.is-wrong small { color: var(--color-danger); }
+-.sample-result { min-height: 3.2em; margin-top: 16px; font-size: var(--fs-small); color: var(--color-text-secondary); }
+-
+ /* ---------- Главная: разделы ---------- */
+ .section { padding-block: clamp(64px, 11vw, 128px); border-top: 1px solid var(--color-border); }
+ .section-head { margin-bottom: clamp(32px, 5vw, 56px); max-width: 40em; }
+@@ -334,43 +314,69 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+   font-variant-numeric: tabular-nums;
+ }
+ 
+-/* Типы форм — карточки как у проектов на nmchv.ru */
+-.kinds { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
+-.kinds > div { grid-column: span 6; display: grid; }
+-.kinds > div:last-child { grid-column: span 12; }
+-.kind {
+-  position: relative; display: flex; flex-direction: column; overflow: hidden;
+-  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius);
+-  transition: border-color 0.3s var(--ease), background-color 0.3s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+-}
+-.kind:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); transform: translateY(-4px); box-shadow: var(--shadow-card); }
+-.kind:has(.kind-go:focus-visible) { outline: 2px solid var(--color-accent-hover); outline-offset: 3px; }
+-.kind-glyph {
+-  position: relative; display: grid; place-items: center; height: 180px; overflow: hidden;
+-  border-bottom: 1px solid var(--color-border); color: var(--color-accent);
+-  background: radial-gradient(ellipse at 50% 60%, rgb(91 141 239 / 0.1), transparent 72%), var(--color-background);
+-}
+-.kind-glyph::after {
+-  content: ''; position: absolute; inset: -80% -35%; pointer-events: none; opacity: 0;
+-  background: linear-gradient(110deg, transparent 42%, rgb(165 196 255 / 0.09) 49%, rgb(165 196 255 / 0.2) 50%, transparent 57%);
+-  transform: translateX(-45%);
+-}
+-.kind:hover .kind-glyph::after { animation: art-sheen 1.2s var(--ease) both; }
+-.kind-glyph svg { width: 76px; height: 76px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.8s var(--ease); }
+-.kind-glyph svg .fill { fill: currentColor; stroke: none; }
+-.kind:hover .kind-glyph svg { transform: translate3d(6px, -4px, 0); }
+-.kind-text { padding: 24px 24px 0; }
+-.kind h3 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
+-.kind p { margin-top: 12px; color: var(--color-text-secondary); font-size: 1rem; text-wrap: pretty; }
+-.kind ul { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 14px; }
+-.kind li { display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; letter-spacing: 0.04em; color: var(--color-text-secondary); }
+-.kind li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
+-.kind-action { margin-top: auto; padding: 18px 24px 24px; }
+-.kind-go { display: inline-flex; align-items: center; gap: 10px; font-size: 0.95rem; font-weight: 600; color: var(--color-accent); transition: color 0.25s var(--ease), gap 0.25s var(--ease); }
+-.kind-go svg { width: 16px; height: 16px; }
+-.kind:hover .kind-go { color: var(--color-accent-hover); gap: 14px; }
+-.kind-go::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+-.kind-go:focus-visible { outline: none; }
++/* Выбор типа формы: на телефоне — компактные строки, на широком экране — раскрывающиеся панели */
++.picker { display: grid; gap: 12px; }
++.pick {
++  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 16px;
++  padding: 16px 18px; overflow: hidden;
++  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sheet);
++  transition: border-color 0.3s var(--ease), background-color 0.3s var(--ease), box-shadow 0.3s var(--ease), flex-grow 0.65s var(--ease);
++}
++.pick:hover, .pick.is-active { border-color: var(--color-accent); }
++.pick:focus-visible { outline: 2px solid var(--color-accent-hover); outline-offset: 3px; border-radius: var(--radius-sheet); }
++.pick-index { display: none; }
++.pick-glyph {
++  display: grid; place-items: center; width: 52px; height: 52px;
++  border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-background); color: var(--color-accent);
++  transition: transform 0.6s var(--ease), border-color 0.3s var(--ease);
++}
++.pick-glyph svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++.pick-glyph svg .fill { fill: currentColor; stroke: none; }
++.pick-glyph svg :is(circle, rect, path):not(.fill) { stroke-dasharray: 1; stroke-dashoffset: 0; }
++.pick.is-active .pick-glyph { border-color: var(--color-accent); }
++.pick.is-active .pick-glyph svg :is(circle, rect, path):not(.fill) { animation: glyph-draw 1.1s var(--ease) both; }
++.pick.is-active .pick-glyph svg .fill { transform-box: fill-box; transform-origin: center; animation: glyph-pop 0.6s var(--ease) 0.35s both; }
++.pick-title { display: block; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
++.pick-more { display: grid; grid-template-rows: 1fr; }
++.pick-more-inner { min-height: 0; overflow: hidden; }
++.pick-desc { display: block; margin-top: 4px; color: var(--color-text-secondary); font-size: var(--fs-small); text-wrap: pretty; }
++.pick-tags { display: none; }
++.pick-go { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--color-accent); font-weight: 600; font-size: 0.95rem; }
++.pick-go-label { display: none; }
++.pick-go-arrow {
++  display: grid; place-items: center; flex: none; width: 40px; height: 40px;
++  border: 1px solid var(--color-border); border-radius: 50%;
++  transition: background-color 0.3s var(--ease), color 0.3s var(--ease), border-color 0.3s var(--ease), transform 0.4s var(--ease);
++}
++.pick-go-arrow svg { width: 18px; height: 18px; }
++.pick:hover .pick-go-arrow, .pick.is-active .pick-go-arrow { background: var(--color-accent); border-color: var(--color-accent); color: var(--on-accent); }
++.pick:hover .pick-go-arrow { transform: translateX(3px); }
++
++@media (min-width: 900px) {
++  .picker { display: flex; gap: 14px; height: clamp(360px, 46vh, 420px); }
++  .pick {
++    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch;
++    gap: 16px; padding: 26px;
++  }
++  .pick.is-active {
++    flex-grow: 2.7; box-shadow: var(--shadow-card);
++    background: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 62%), var(--color-surface-elevated);
++  }
++  .pick-index { display: block; position: absolute; top: 24px; left: 26px; font-size: var(--fs-small); letter-spacing: 0.14em; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; transition: color 0.3s var(--ease); }
++  .pick.is-active .pick-index { color: var(--color-accent); }
++  .pick-glyph { position: absolute; top: 18px; right: 22px; width: 76px; height: 76px; border-radius: 22px; }
++  .pick-glyph svg { width: 42px; height: 42px; }
++  .pick.is-active .pick-glyph { transform: scale(1.1) rotate(-4deg); }
++  .pick-title { font-size: 1.5rem; }
++  .pick-more { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.55s var(--ease), opacity 0.3s var(--ease); }
++  .pick.is-active .pick-more { grid-template-rows: 1fr; opacity: 1; transition-delay: 0s, 0.15s; }
++  .pick-desc { margin-top: 12px; font-size: 1rem; }
++  .pick-tags { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; }
++  .pick-tag { display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; letter-spacing: 0.04em; color: var(--color-text-secondary); }
++  .pick-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
++  .pick-go-label { display: block; max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width 0.55s var(--ease), opacity 0.3s var(--ease); }
++  .pick.is-active .pick-go-label { max-width: 14em; opacity: 1; }
++}
+ 
+ /* Порядок работы — строки как «Направления» на nmchv.ru */
+ .steps { counter-reset: step; border-top: 1px solid var(--color-border); }
+@@ -390,13 +396,9 @@ html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *
+ }
+ 
+ @media (max-width: 880px) {
+-  .home-top { min-height: 0; padding-top: 48px; }
+-  .home-top-grid { grid-template-columns: minmax(0, 1fr); }
+-  .sample { max-width: 560px; }
++  .home-top { min-height: 0; padding-block: 56px 72px; }
+ }
+ @media (max-width: 680px) {
+-  .kinds > div { grid-column: span 12; }
+-  .kind-glyph { height: 140px; }
+   .steps li { grid-template-columns: 38px minmax(0, 1fr); gap: 8px 12px; }
+   .steps p { grid-column: 2; }
+ }
+@@ -496,15 +498,8 @@ opacity: 1;
+ transform: none;
+ }
+ 
+-@keyframes art-float {
+-  0%, 100% { transform: translateY(0); }
+-  50% { transform: translateY(-7px); }
+-}
+-@keyframes art-sheen {
+-  0% { opacity: 0; transform: translateX(-45%); }
+-  18% { opacity: 1; }
+-  100% { opacity: 0; transform: translateX(45%); }
+-}
++@keyframes glyph-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
++@keyframes glyph-pop { from { opacity: 0; transform: scale(0.2); } to { opacity: 1; transform: none; } }
+ @keyframes direction-line-in {
+   from { transform: scaleX(0); }
+   to { transform: scaleX(1); }
+@@ -596,8 +591,9 @@ transform: none;
+   html { scroll-behavior: auto; }
+   html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after { transition: none !important; }
+   .js [data-reveal] { opacity: 1; transform: none; }
+-  .js .sample { animation: none !important; }
+-  .kind:hover, .kind:hover .kind-glyph svg, .bubble:hover { transform: none; }
++  .hero-canvas { transition: none; }
++  .pick, .pick-more, .pick-go-label, .pick-glyph { transition: none !important; }
++  .pick:hover .pick-go-arrow, .pick.is-active .pick-glyph { transform: none; }
+   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }
+   .js .auth-controls[data-state='loading'] { visibility: visible; }
+ }
+diff --git a/supabase/migrations/019_assistant_widget.sql b/supabase/migrations/019_assistant_widget.sql
+new file mode 100644
+index 0000000..6c9458b
+--- /dev/null
++++ b/supabase/migrations/019_assistant_widget.sql
+@@ -0,0 +1,259 @@
++-- 019: окно помощника — удаление уведомлений и поддержка через форму, которую закрепляет суперадмин.
++--
++-- Что добавлено:
++--   * assistant_notifications_delete(uuid[]) — пользователь удаляет свои уведомления (прямой DELETE закрыт 018);
++--   * forms_support_config — какая именно форма служит формой поддержки (одна запись, назначает суперадмин);
++--   * forms_support_get() — для окна помощника: описание закреплённой формы и данные автора (имя, почта);
++--   * forms_support_submit(jsonb) — отправка обращения: id, имя, логин и почта автора подставляет СЕРВЕР
++--     из сессии, пользователь их не вводит и подделать не может; не больше 5 обращений в час;
++--   * forms_support_set(uuid) — суперадмин закрепляет свою форму (NULL — снять);
++--   * forms_support_inbox() / forms_support_mark(uuid, boolean) — суперадмин читает обращения и отмечает обработанные.
++--
++-- Обращения хранятся отдельно от forms_live_attempts: там действует правило «одна попытка на человека»,
++-- а в поддержку писать можно много раз. Тексты вопросов и ответов сохраняются как есть (items), поэтому
++-- обращение остаётся читаемым, даже если закреплённую форму потом удалили или заменили.
++-- Старая таблица assistant_support_tickets и функция assistant_support_create не удаляются, но окно помощника
++-- ими больше не пользуется.
++--
++-- Выполняется в Supabase Dashboard → SQL Editor после миграции 018.
++
++BEGIN;
++
++DO $$
++BEGIN
++  IF to_regprocedure('public.forms_live__is_super_admin(uuid)') IS NULL THEN
++    RAISE EXCEPTION 'Сначала примените миграцию 017_central_roles.sql';
++  END IF;
++  IF to_regprocedure('public.forms_live__protect_columns()') IS NULL THEN
++    RAISE EXCEPTION 'Сначала примените миграцию 018_rls_hardening.sql';
++  END IF;
++END $$;
++
++-- ---------- Уведомления: удаление ----------
++
++CREATE OR REPLACE FUNCTION public.assistant_notifications_delete(p_ids uuid[])
++RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE me uuid := auth.uid(); n integer;
++BEGIN
++  IF me IS NULL THEN RAISE EXCEPTION 'auth_required'; END IF;
++  IF p_ids IS NULL OR cardinality(p_ids) = 0 THEN RETURN 0; END IF;
++  IF cardinality(p_ids) > 1000 THEN RAISE EXCEPTION 'invalid_data'; END IF;
++  DELETE FROM public.assistant_notifications WHERE user_id = me AND id = ANY (p_ids);
++  GET DIAGNOSTICS n = ROW_COUNT;
++  RETURN n;
++END $$;
++
++-- ---------- Поддержка: таблицы ----------
++
++CREATE TABLE IF NOT EXISTS public.forms_support_config (
++  singleton  boolean PRIMARY KEY DEFAULT true CHECK (singleton),
++  form_id    uuid REFERENCES public.forms_forms(id) ON DELETE SET NULL,
++  set_by     uuid,
++  updated_at timestamptz NOT NULL DEFAULT now()
++);
++
++CREATE TABLE IF NOT EXISTS public.forms_support_messages (
++  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
++  form_id         uuid REFERENCES public.forms_forms(id) ON DELETE SET NULL,
++  form_title      text NOT NULL,
++  user_id         uuid REFERENCES auth.users(id) ON DELETE SET NULL,
++  author_name     text,
++  author_username text,
++  author_email    text,
++  items           jsonb NOT NULL,   -- [{ "question": "...", "answer": "..." }]
++  created_at      timestamptz NOT NULL DEFAULT now(),
++  handled_at      timestamptz
++);
++CREATE INDEX IF NOT EXISTS forms_support_messages_created_idx ON public.forms_support_messages (created_at DESC);
++CREATE INDEX IF NOT EXISTS forms_support_messages_user_idx ON public.forms_support_messages (user_id, created_at DESC);
++
++ALTER TABLE public.forms_support_config   ENABLE ROW LEVEL SECURITY;
++ALTER TABLE public.forms_support_messages ENABLE ROW LEVEL SECURITY;
++REVOKE ALL ON public.forms_support_config, public.forms_support_messages FROM PUBLIC, anon, authenticated;
++
++-- После отправки менять можно только отметку «обработано». Исключение: form_id и user_id обнуляются сами
++-- (ON DELETE SET NULL), когда удаляют форму или аккаунт, — само обращение при этом остаётся.
++CREATE OR REPLACE FUNCTION public.forms_support__protect()
++RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
++BEGIN
++  IF NEW.id IS DISTINCT FROM OLD.id
++     OR NEW.form_title IS DISTINCT FROM OLD.form_title
++     OR NEW.author_name IS DISTINCT FROM OLD.author_name
++     OR NEW.author_username IS DISTINCT FROM OLD.author_username
++     OR NEW.author_email IS DISTINCT FROM OLD.author_email
++     OR NEW.items IS DISTINCT FROM OLD.items
++     OR NEW.created_at IS DISTINCT FROM OLD.created_at
++     OR (NEW.form_id IS DISTINCT FROM OLD.form_id AND NEW.form_id IS NOT NULL)
++     OR (NEW.user_id IS DISTINCT FROM OLD.user_id AND NEW.user_id IS NOT NULL) THEN
++    RAISE EXCEPTION 'immutable_field' USING ERRCODE = '42501', DETAIL = 'forms_support_messages';
++  END IF;
++  RETURN NEW;
++END $$;
++
++DROP TRIGGER IF EXISTS forms_support_messages_protect ON public.forms_support_messages;
++CREATE TRIGGER forms_support_messages_protect BEFORE UPDATE ON public.forms_support_messages
++  FOR EACH ROW EXECUTE FUNCTION public.forms_support__protect();
++
++-- ---------- Поддержка: функции ----------
++
++-- Закреплённая форма и автор. Любой вошедший пользователь; form_id = NULL, если форма не закреплена.
++CREATE OR REPLACE FUNCTION public.forms_support_get()
++RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE
++  me uuid := auth.uid();
++  v_form uuid; f record; u record;
++BEGIN
++  IF me IS NULL THEN RAISE EXCEPTION 'auth_required'; END IF;
++  IF NOT public.cc_maintenance_gate('forms') THEN RAISE EXCEPTION 'service_access_required'; END IF;
++
++  SELECT c.form_id INTO v_form FROM public.forms_support_config c WHERE c.singleton;
++  SELECT coalesce(nullif(btrim(p.display_name), ''), nullif(btrim(p.username), '')) AS name, usr.email
++  INTO u
++  FROM auth.users usr LEFT JOIN public.profiles p ON p.id = usr.id
++  WHERE usr.id = me;
++
++  IF v_form IS NULL THEN
++    RETURN jsonb_build_object('form_id', NULL, 'is_admin', public.forms_live__is_super_admin(me),
++      'author', jsonb_build_object('name', u.name, 'email', u.email));
++  END IF;
++
++  SELECT title, description INTO f FROM public.forms_forms WHERE id = v_form;
++  RETURN jsonb_build_object(
++    'form_id', v_form, 'title', f.title, 'description', f.description,
++    'is_admin', public.forms_live__is_super_admin(me),
++    'author', jsonb_build_object('name', u.name, 'email', u.email),
++    'questions', public.forms_live__questions(v_form));
++END $$;
++
++-- Суперадмин закрепляет СВОЮ форму-анкету (kind = 'form'); NULL снимает закрепление.
++CREATE OR REPLACE FUNCTION public.forms_support_set(p_form uuid)
++RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE me uuid := auth.uid(); v_kind text;
++BEGIN
++  IF me IS NULL THEN RAISE EXCEPTION 'auth_required'; END IF;
++  IF NOT public.forms_live__is_super_admin(me) THEN RAISE EXCEPTION 'forbidden'; END IF;
++  IF p_form IS NOT NULL THEN
++    SELECT s.kind INTO v_kind FROM public.forms_live_settings s WHERE s.form_id = p_form AND s.owner_id = me;
++    IF NOT FOUND THEN RAISE EXCEPTION 'not_found'; END IF;
++    IF v_kind <> 'form' THEN RAISE EXCEPTION 'invalid_data'; END IF;
++  END IF;
++  INSERT INTO public.forms_support_config (singleton, form_id, set_by, updated_at)
++  VALUES (true, p_form, me, now())
++  ON CONFLICT (singleton) DO UPDATE SET form_id = EXCLUDED.form_id, set_by = me, updated_at = now();
++END $$;
++
++-- Отправка обращения. Автора определяет сервер по сессии; ответы проверяются по вопросам закреплённой формы.
++CREATE OR REPLACE FUNCTION public.forms_support_submit(p_answers jsonb)
++RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE
++  me uuid := auth.uid();
++  v_form uuid; v_title text; cleaned jsonb; v_items jsonb; v_id uuid; admin_id uuid;
++  u record;
++BEGIN
++  IF me IS NULL THEN RAISE EXCEPTION 'auth_required'; END IF;
++  IF NOT public.cc_maintenance_gate('forms') THEN RAISE EXCEPTION 'service_access_required'; END IF;
++
++  SELECT c.form_id INTO v_form FROM public.forms_support_config c WHERE c.singleton;
++  IF v_form IS NULL THEN RAISE EXCEPTION 'support_unavailable'; END IF;
++  SELECT f.title INTO v_title FROM public.forms_forms f WHERE f.id = v_form;
++  IF v_title IS NULL THEN RAISE EXCEPTION 'support_unavailable'; END IF;
++
++  -- защита от спама: не больше 5 обращений в час с одного аккаунта
++  PERFORM pg_advisory_xact_lock(hashtextextended('support:' || me::text, 0));
++  IF (SELECT count(*) FROM public.forms_support_messages m
++      WHERE m.user_id = me AND m.created_at > now() - interval '1 hour') >= 5 THEN
++    RAISE EXCEPTION 'rate_limited';
++  END IF;
++
++  cleaned := public.forms_live__clean(v_form, p_answers);
++  IF cleaned = '{}'::jsonb THEN RAISE EXCEPTION 'invalid_data'; END IF;
++  IF EXISTS (SELECT 1 FROM public.forms_questions q WHERE q.form_id = v_form AND q.is_required AND NOT cleaned ? q.id::text) THEN
++    RAISE EXCEPTION 'required_missing';
++  END IF;
++
++  SELECT coalesce(jsonb_agg(jsonb_build_object(
++           'question', q.title,
++           'answer', CASE
++             WHEN jsonb_typeof(cleaned -> q.id::text) = 'array' THEN
++               (SELECT string_agg(o.text, ', ' ORDER BY o.position)
++                FROM public.forms_question_options o
++                WHERE o.question_id = q.id AND (cleaned -> q.id::text) ? o.id::text)
++             ELSE cleaned ->> q.id::text
++           END) ORDER BY q.position), '[]'::jsonb)
++  INTO v_items
++  FROM public.forms_questions q
++  WHERE q.form_id = v_form AND cleaned ? q.id::text;
++
++  SELECT coalesce(nullif(btrim(p.display_name), ''), nullif(btrim(p.username), '')) AS name, p.username, usr.email
++  INTO u
++  FROM auth.users usr LEFT JOIN public.profiles p ON p.id = usr.id
++  WHERE usr.id = me;
++
++  INSERT INTO public.forms_support_messages (form_id, form_title, user_id, author_name, author_username, author_email, items)
++  VALUES (v_form, v_title, me, u.name, u.username, u.email, v_items)
++  RETURNING id INTO v_id;
++
++  -- уведомление суперадмину; сбой здесь не должен отменять само обращение
++  SELECT s.user_id INTO admin_id FROM public.super_admin_accounts s LIMIT 1;
++  IF admin_id IS NOT NULL AND admin_id <> me THEN
++    BEGIN
++      INSERT INTO public.assistant_notifications (user_id, type, title, body, link)
++      VALUES (admin_id, 'support', 'Новое обращение в поддержку',
++              left(coalesce(u.name, u.email, 'Пользователь'), 200), '/?assistant=support');
++    EXCEPTION WHEN OTHERS THEN
++      NULL;
++    END;
++  END IF;
++
++  RETURN v_id;
++END $$;
++
++-- Обращения читает только суперадмин; последние 200.
++CREATE OR REPLACE FUNCTION public.forms_support_inbox()
++RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE me uuid := auth.uid();
++BEGIN
++  IF me IS NULL THEN RAISE EXCEPTION 'auth_required'; END IF;
++  IF NOT public.forms_live__is_super_admin(me) THEN RAISE EXCEPTION 'forbidden'; END IF;
++  RETURN (
++    SELECT coalesce(jsonb_agg(jsonb_build_object(
++      'id', m.id, 'form_title', m.form_title, 'user_id', m.user_id,
++      'name', m.author_name, 'username', m.author_username, 'email', m.author_email,
++      'items', m.items, 'created_at', m.created_at, 'handled_at', m.handled_at
++    ) ORDER BY m.created_at DESC), '[]'::jsonb)
++    FROM (SELECT * FROM public.forms_support_messages ORDER BY created_at DESC LIMIT 200) m
++  );
++END $$;
++
++CREATE OR REPLACE FUNCTION public.forms_support_mark(p_id uuid, p_done boolean)
++RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
++DECLARE me uuid := auth.uid();
++BEGIN
++  IF me IS NULL THEN RAISE EXCEPTION 'auth_required'; END IF;
++  IF NOT public.forms_live__is_super_admin(me) THEN RAISE EXCEPTION 'forbidden'; END IF;
++  UPDATE public.forms_support_messages SET handled_at = CASE WHEN p_done THEN now() ELSE NULL END WHERE id = p_id;
++  IF NOT FOUND THEN RAISE EXCEPTION 'not_found'; END IF;
++END $$;
++
++-- ---------- Права ----------
++
++DO $$
++DECLARE f record;
++BEGIN
++  FOR f IN
++    SELECT p.oid::regprocedure AS signature, p.proname
++    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
++    WHERE n.nspname = 'public'
++      AND (p.proname LIKE 'forms\_support\_%' OR p.proname = 'assistant_notifications_delete')
++  LOOP
++    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f.signature);
++    -- служебные функции (с «__» в имени, например триггеры) клиентам не выдаются
++    IF f.proname NOT LIKE '%\_\_%' THEN
++      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f.signature);
++    END IF;
++  END LOOP;
++END $$;
++
++NOTIFY pgrst, 'reload schema';
++
++COMMIT;
+diff --git a/tests/db/support.test.ts b/tests/db/support.test.ts
+new file mode 100644
+index 0000000..31827a3
+--- /dev/null
++++ b/tests/db/support.test.ts
+@@ -0,0 +1,183 @@
++import type { PGlite } from '@electric-sql/pglite';
++import { beforeAll, describe, expect, it } from 'vitest';
++import { createDb, createUser, formPayload, newId, session } from './helpers';
++
++let db: PGlite;
++let admin: string, teacher: string, student: string, other: string;
++let supportForm: string, adminTest: string, teacherForm: string;
++let questions: { id: string; type: string; options: { id: string; text: string }[] }[];
++
++const supportPayload = () => formPayload('form', {
++  title: 'Обращение в поддержку',
++  questions: [
++    { type: 'single_choice', title: 'О чём обращение?', description: '', required: true, points: 1, accepted: [],
++      options: [{ text: 'Ошибка' }, { text: 'Вопрос' }, { text: 'Идея' }] },
++    { type: 'long_text', title: 'Опишите ситуацию', description: '', required: true, points: 1, options: [], accepted: [] },
++    { type: 'multiple_choice', title: 'Что затронуло?', description: '', required: false, points: 1, accepted: [],
++      options: [{ text: 'Формы' }, { text: 'Результаты' }] },
++  ],
++});
++
++beforeAll(async () => {
++  db = await createDb();
++  admin = await createUser(db, { superAdmin: true, email: 'admin@example.test' });
++  teacher = await createUser(db, { role: 'teacher' });
++  student = await createUser(db, { role: 'student', email: 'student@example.test' });
++  other = await createUser(db, { role: 'student' });
++  supportForm = await session(db, { uid: admin }).rpc('forms_live_create', supportPayload());
++  adminTest = await session(db, { uid: admin }).rpc('forms_live_create', formPayload('test'));
++  teacherForm = await session(db, { uid: teacher }).rpc('forms_live_create', supportPayload());
++});
++
++const answersFor = (text: string, option = 0) => ({
++  [questions[0].id]: [questions[0].options[option].id],
++  [questions[1].id]: text,
++});
++
++describe('уведомления: удаление', () => {
++  it('пользователь удаляет только свои уведомления', async () => {
++    await db.query("INSERT INTO public.assistant_notifications (user_id, title) VALUES ($1, 'a'), ($1, 'b'), ($2, 'чужое')", [student, other]);
++    const mine = await session(db, { uid: student }).rpc('assistant_notifications_list');
++    expect(mine).toHaveLength(2);
++    const foreign = (await db.query<{ id: string }>('SELECT id FROM public.assistant_notifications WHERE user_id = $1', [other])).rows[0].id;
++
++    expect(await session(db, { uid: student }).rpc('assistant_notifications_delete', [foreign])).toBe(0);
++    expect(await session(db, { uid: student }).rpc('assistant_notifications_delete', [mine[0].id])).toBe(1);
++    expect(await session(db, { uid: student }).rpc('assistant_notifications_list')).toHaveLength(1);
++    expect(await session(db, { uid: other }).rpc('assistant_notifications_list')).toHaveLength(1);
++    expect(await session(db, { uid: student }).rpc('assistant_notifications_delete', [])).toBe(0);
++  });
++
++  it('аноним удалять не может', async () => {
++    await expect(session(db, 'anon').rpc('assistant_notifications_delete', [newId()])).rejects.toThrow(/permission denied/);
++  });
++});
++
++describe('форма поддержки', () => {
++  it('пока форма не закреплена, окно получает form_id = null', async () => {
++    const info = await session(db, { uid: student }).rpc('forms_support_get');
++    expect(info.form_id).toBeNull();
++    await expect(session(db, { uid: student }).rpc('forms_support_submit', {})).rejects.toThrow(/support_unavailable/);
++  });
++
++  it('закрепить может только суперадмин и только свою анкету', async () => {
++    for (const uid of [teacher, student]) {
++      await expect(session(db, { uid }).rpc('forms_support_set', supportForm)).rejects.toThrow(/forbidden/);
++    }
++    await expect(session(db, 'anon').rpc('forms_support_set', supportForm)).rejects.toThrow(/permission denied/);
++    await expect(session(db, { uid: admin }).rpc('forms_support_set', teacherForm)).rejects.toThrow(/not_found/);
++    await expect(session(db, { uid: admin }).rpc('forms_support_set', adminTest)).rejects.toThrow(/invalid_data/);
++    await expect(session(db, { uid: admin }).rpc('forms_support_set', newId())).rejects.toThrow(/not_found/);
++    await session(db, { uid: admin }).rpc('forms_support_set', supportForm);
++  });
++
++  it('окно получает вопросы и данные автора', async () => {
++    const info = await session(db, { uid: student }).rpc('forms_support_get');
++    expect(info.form_id).toBe(supportForm);
++    expect(info.is_admin).toBe(false);
++    expect(info.author.email).toBe('student@example.test');
++    expect(info.questions).toHaveLength(3);
++    expect(info.questions[0].options).toHaveLength(3);
++    expect((await session(db, { uid: admin }).rpc('forms_support_get')).is_admin).toBe(true);
++    questions = info.questions;
++  });
++
++  it('обращение сохраняется с автором, которого подставляет сервер', async () => {
++    const id = await session(db, { uid: student }).rpc('forms_support_submit', answersFor('Не открывается тест', 1));
++    expect(id).toBeTruthy();
++
++    const inbox = await session(db, { uid: admin }).rpc('forms_support_inbox');
++    expect(inbox).toHaveLength(1);
++    expect(inbox[0].user_id).toBe(student);
++    expect(inbox[0].email).toBe('student@example.test');
++    expect(inbox[0].form_title).toBe('Обращение в поддержку');
++    expect(inbox[0].items).toEqual([
++      { question: 'О чём обращение?', answer: 'Вопрос' },
++      { question: 'Опишите ситуацию', answer: 'Не открывается тест' },
++    ]);
++    expect(inbox[0].handled_at).toBeNull();
++  });
++
++  it('суперадмин получает уведомление со ссылкой на обращения', async () => {
++    const notes = await session(db, { uid: admin }).rpc('assistant_notifications_list');
++    expect(notes).toHaveLength(1);
++    expect(notes[0].link).toBe('/?assistant=support');
++    expect(notes[0].title).toMatch(/обращение/i);
++  });
++
++  it('несколько вариантов в multiple_choice читаются по названиям', async () => {
++    await session(db, { uid: other }).rpc('forms_support_submit', {
++      ...answersFor('Две проблемы'), [questions[2].id]: questions[2].options.map((o) => o.id),
++    });
++    const inbox = await session(db, { uid: admin }).rpc('forms_support_inbox');
++    const mine = inbox.find((m: any) => m.user_id === other);
++    expect(mine.items[2]).toEqual({ question: 'Что затронуло?', answer: 'Формы, Результаты' });
++  });
++
++  it('обязательные вопросы и пустые ответы не принимаются', async () => {
++    await expect(session(db, { uid: student }).rpc('forms_support_submit', {})).rejects.toThrow(/invalid_data/);
++    await expect(session(db, { uid: student }).rpc('forms_support_submit', { [questions[1].id]: 'только текст' })).rejects.toThrow(/required_missing/);
++    await expect(session(db, { uid: student }).rpc('forms_support_submit', { [newId()]: 'чужой вопрос' })).rejects.toThrow(/invalid_data/);
++  });
++
++  it('подставить чужого автора нельзя: лишние поля игнорируются', async () => {
++    const fake = { ...answersFor('Подделка'), user_id: admin, email: 'boss@example.test' };
++    await session(db, { uid: teacher }).rpc('forms_support_submit', fake);
++    const inbox = await session(db, { uid: admin }).rpc('forms_support_inbox');
++    const sent = inbox.find((m: any) => m.items.some((i: any) => i.answer === 'Подделка'));
++    expect(sent.user_id).toBe(teacher);
++    expect(sent.email).not.toBe('boss@example.test');
++    expect(JSON.stringify(sent.items)).not.toContain('boss@');
++  });
++
++  it('не больше 5 обращений в час с одного аккаунта', async () => {
++    const spammer = await createUser(db, { role: 'student' });
++    for (let i = 0; i < 5; i++) await session(db, { uid: spammer }).rpc('forms_support_submit', answersFor(`сообщение ${i}`));
++    await expect(session(db, { uid: spammer }).rpc('forms_support_submit', answersFor('шестое'))).rejects.toThrow(/rate_limited/);
++  });
++
++  it('аноним ничего не отправляет и не читает', async () => {
++    await expect(session(db, 'anon').rpc('forms_support_get')).rejects.toThrow(/permission denied/);
++    await expect(session(db, 'anon').rpc('forms_support_submit', answersFor('x'))).rejects.toThrow(/permission denied/);
++    await expect(session(db, 'anon').rpc('forms_support_inbox')).rejects.toThrow(/permission denied/);
++  });
++});
++
++describe('обращения читает только суперадмин', () => {
++  it('остальные получают forbidden, таблицы закрыты', async () => {
++    for (const uid of [teacher, student]) {
++      await expect(session(db, { uid }).rpc('forms_support_inbox')).rejects.toThrow(/forbidden/);
++      await expect(session(db, { uid }).query('SELECT * FROM public.forms_support_messages')).rejects.toThrow(/permission denied/);
++      await expect(session(db, { uid }).query('SELECT * FROM public.forms_support_config')).rejects.toThrow(/permission denied/);
++    }
++  });
++
++  it('отметка «обработано» ставится и снимается; остальное в обращении менять нельзя', async () => {
++    const [first] = await session(db, { uid: admin }).rpc('forms_support_inbox');
++    await expect(session(db, { uid: student }).rpc('forms_support_mark', first.id, true)).rejects.toThrow(/forbidden/);
++    await session(db, { uid: admin }).rpc('forms_support_mark', first.id, true);
++    const done = (await session(db, { uid: admin }).rpc('forms_support_inbox')).find((m: any) => m.id === first.id);
++    expect(done.handled_at).not.toBeNull();
++    await session(db, { uid: admin }).rpc('forms_support_mark', first.id, false);
++    await expect(session(db, { uid: admin }).rpc('forms_support_mark', newId(), true)).rejects.toThrow(/not_found/);
++    await expect(db.query("UPDATE public.forms_support_messages SET author_email = 'x@x.test' WHERE id = $1", [first.id])).rejects.toThrow(/immutable_field/);
++  });
++});
++
++describe('снятие и удаление закреплённой формы', () => {
++  it('обращения остаются читаемыми после удаления формы', async () => {
++    await session(db, { uid: admin }).rpc('forms_live_delete', supportForm);
++    expect((await session(db, { uid: student }).rpc('forms_support_get')).form_id).toBeNull();
++    const inbox = await session(db, { uid: admin }).rpc('forms_support_inbox');
++    expect(inbox.length).toBeGreaterThan(0);
++    expect(inbox[0].items.length).toBeGreaterThan(0);
++  });
++
++  it('закрепление можно снять', async () => {
++    const id = await session(db, { uid: admin }).rpc('forms_live_create', supportPayload());
++    await session(db, { uid: admin }).rpc('forms_support_set', id);
++    expect((await session(db, { uid: student }).rpc('forms_support_get')).form_id).toBe(id);
++    await session(db, { uid: admin }).rpc('forms_support_set', null);
++    expect((await session(db, { uid: student }).rpc('forms_support_get')).form_id).toBeNull();
++  });
++});
+-- 
+2.43.0
+

@@ -1,306 +1,303 @@
 ---
-// AssistantPanel — открытая панель цифрового помощника (серверный рендеринг).
-interface Props {
-  open?: boolean;
-}
+// Окно помощника в правом нижнем углу. Размер всегда один и тот же: меняется только содержимое, которое прокручивается внутри.
+// Наполнение рисует public/assistant-ui.js: разметка ниже статична, чтобы окно не «прыгало» при загрузке.
+interface Props { open?: boolean }
 const { open = false } = Astro.props;
+
+const icons = {
+  home: '<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
+  book: '<path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>',
+  chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>',
+};
+const tabs = [
+  { id: 'home', label: 'Главная', icon: icons.home },
+  { id: 'notifications', label: 'Уведомления', icon: icons.bell },
+  { id: 'help', label: 'Помощь', icon: icons.book },
+  { id: 'support', label: 'Поддержка', icon: icons.chat },
+];
 ---
 <div
   id="assistant-panel"
   class={`assistant-panel ${open ? 'assistant-panel--open' : ''}`}
   hidden={!open}
   role="dialog"
-  aria-modal="true"
-  aria-label="nmchv Assistant"
+  aria-modal="false"
+  aria-label="Помощник"
 >
-  <div class="assistant-panel-head">
-    <div class="assistant-panel-avatar" aria-hidden="true">A</div>
-    <div class="assistant-panel-title">
-      <div class="assistant-panel-name">nmchv Assistant</div>
-      <div class="assistant-panel-status" id="assistant-status">Цифровой помощник учителя</div>
-    </div>
-    <button class="assistant-panel-close" type="button" aria-label="Закрыть помощника">×</button>
-  </div>
+  <header class="ap-head">
+    <span class="ap-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false"><path d="M4 20 L12 3 L20 20 M7.2 14.5 H16.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" /></svg>
+    </span>
+    <span class="ap-title">
+      <span class="ap-name">Помощник</span>
+      <span class="ap-status" id="assistant-status">Формы nmchv</span>
+    </span>
+    <button class="ap-close" type="button" aria-label="Закрыть помощника">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
+    </button>
+  </header>
 
-  <nav class="assistant-panel-nav" aria-label="Навигация помощника">
-    <button class="assistant-nav-item assistant-nav-item--active" data-section="home" type="button">Главная</button>
-    <button class="assistant-nav-item" data-section="notifications" type="button">Уведомления</button>
-    <button class="assistant-nav-item" data-section="surveys" type="button">Мои анкеты</button>
-    <button class="assistant-nav-item" data-section="help" type="button">Помощь</button>
-    <button class="assistant-nav-item" data-section="support" type="button">Поддержка</button>
+  <nav class="ap-tabs" role="tablist" aria-label="Разделы помощника">
+    {tabs.map((t, i) => (
+      <button class={`ap-tab${i === 0 ? ' is-active' : ''}`} id={`assistant-tab-${t.id}`} data-section={t.id} type="button" role="tab" aria-selected={i === 0 ? 'true' : 'false'} aria-controls={`assistant-section-${t.id}`}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={t.icon} />
+        <span>{t.label}</span>
+        {t.id === 'notifications' && <i class="ap-tab-count" id="assistant-tab-count" hidden>0</i>}
+      </button>
+    ))}
+    <span class="ap-tab-line" id="assistant-tab-line" aria-hidden="true"></span>
   </nav>
 
-  <div class="assistant-panel-content">
-    <section id="assistant-section-home" class="assistant-section assistant-section--active">
-      <div class="assistant-greeting" id="assistant-greeting"></div>
-      <div class="assistant-quick-actions">
-        <button class="assistant-quick-btn" data-action="notifications" type="button">
-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4"/></svg>
-          <span class="assistant-quick-label">Уведомления</span>
+  <div class="ap-body">
+    <section id="assistant-section-home" class="ap-section is-active" role="tabpanel" aria-labelledby="assistant-tab-home">
+      <div class="ap-hello">
+        <p class="ap-hello-title" id="assistant-hello">Здравствуйте!</p>
+        <p class="ap-hello-text" id="assistant-hello-text">Здесь собраны уведомления, помощь и связь с поддержкой.</p>
+      </div>
+      <div class="ap-block">
+        <div class="ap-block-head">
+          <h2>Последние уведомления</h2>
+          <button type="button" class="ap-link" data-go="notifications">Все</button>
+        </div>
+        <div class="ap-list" id="assistant-recent" aria-live="polite"><p class="ap-empty">Загрузка…</p></div>
+      </div>
+      <div class="ap-quick">
+        <button type="button" class="ap-quick-btn" data-go="notifications">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={icons.bell} /><span>Уведомления</span>
         </button>
-        <button class="assistant-quick-btn" data-action="surveys" type="button">
-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6M9 10h6M9 14h6"/></svg>
-          <span class="assistant-quick-label">Мои анкеты</span>
+        <button type="button" class="ap-quick-btn" data-go="help">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={icons.book} /><span>Помощь</span>
         </button>
-        <button class="assistant-quick-btn" data-action="help" type="button">
-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/></svg>
-          <span class="assistant-quick-label">Инструкции</span>
-        </button>
-        <button class="assistant-quick-btn" data-action="support" type="button">
-          <svg class="assistant-quick-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>
-          <span class="assistant-quick-label">Поддержка</span>
+        <button type="button" class="ap-quick-btn" data-go="support">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={icons.chat} /><span>Поддержка</span>
         </button>
       </div>
     </section>
 
-    <section id="assistant-section-notifications" class="assistant-section" hidden>
-      <div class="assistant-section-head">
-        <h2 class="assistant-section-title">Уведомления</h2>
-        <button class="assistant-btn-markall" type="button">Прочитать все</button>
+    <section id="assistant-section-notifications" class="ap-section" role="tabpanel" aria-labelledby="assistant-tab-notifications" hidden>
+      <div class="ap-block-head">
+        <h2>Уведомления</h2>
+        <button type="button" class="ap-link ap-link-danger" id="assistant-clear" hidden>Удалить все</button>
       </div>
-      <div class="assistant-notifications-list" id="assistant-notifications-list">
-        <div class="assistant-empty">Загрузка уведомлений…</div>
+      <div class="ap-list" id="assistant-notifications-list" aria-live="polite"><p class="ap-empty">Загрузка…</p></div>
+    </section>
+
+    <section id="assistant-section-help" class="ap-section" role="tabpanel" aria-labelledby="assistant-tab-help" hidden>
+      <div class="ap-placeholder">
+        <span class="ap-placeholder-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false" set:html={icons.book} /></span>
+        <h2>Помощь</h2>
+        <p>Раздел появится позже: здесь будут инструкции по работе с формами.</p>
       </div>
     </section>
 
-    <section id="assistant-section-surveys" class="assistant-section" hidden>
-      <div class="assistant-section-head">
-        <h2 class="assistant-section-title">Мои анкеты</h2>
+    <section id="assistant-section-support" class="ap-section" role="tabpanel" aria-labelledby="assistant-tab-support" hidden>
+      <div class="ap-seg" id="assistant-support-modes" role="group" aria-label="Режим поддержки" hidden>
+        <button type="button" data-mode="write" aria-pressed="true">Написать</button>
+        <button type="button" data-mode="inbox" aria-pressed="false">Входящие</button>
+        <button type="button" data-mode="setup" aria-pressed="false">Форма</button>
       </div>
-      <div class="assistant-stats-grid" id="assistant-stats-grid">
-        <div class="assistant-empty">Загрузка статистики…</div>
-      </div>
-    </section>
-
-    <section id="assistant-section-help" class="assistant-section" hidden>
-      <div class="assistant-section-head">
-        <h2 class="assistant-section-title">Помощь и инструкции</h2>
-      </div>
-      <div class="assistant-help-list" id="assistant-help-list">
-        <div class="assistant-empty">Загрузка инструкций…</div>
-      </div>
-    </section>
-
-    <section id="assistant-section-support" class="assistant-section" hidden>
-      <div class="assistant-section-head">
-        <h2 class="assistant-section-title">Обращение в поддержку</h2>
-      </div>
-      <form class="assistant-support-form" id="assistant-support-form">
-        <div class="assistant-field">
-          <label class="assistant-field-label">Категория</label>
-          <select class="assistant-field-select" name="category" required>
-            <option value="Техническая проблема">Техническая проблема</option>
-            <option value="Ошибка при создании анкеты">Ошибка при создании анкеты</option>
-            <option value="Проблема с публикацией">Проблема с публикацией</option>
-            <option value="Проблема с результатами">Проблема с результатами</option>
-            <option value="Предложение по улучшению">Предложение по улучшению</option>
-            <option value="Другой вопрос">Другой вопрос</option>
-          </select>
-        </div>
-        <div class="assistant-field">
-          <label class="assistant-field-label">Заголовок</label>
-          <input class="assistant-field-input" name="title" type="text" required maxlength="200" />
-        </div>
-        <div class="assistant-field">
-          <label class="assistant-field-label">Описание</label>
-          <textarea class="assistant-field-textarea" name="description" required maxlength="4000" rows="5"></textarea>
-        </div>
-        <div class="assistant-field">
-          <label class="assistant-field-label">Связанная анкета (необязательно)</label>
-          <input class="assistant-field-input" name="form_id" type="text" placeholder="ID анкеты" />
-        </div>
-        <button class="assistant-btn-submit" type="submit">Отправить обращение</button>
-        <p class="assistant-form-status" id="assistant-form-status"></p>
-      </form>
+      <div id="assistant-support-view"><p class="ap-empty">Загрузка…</p></div>
     </section>
   </div>
 </div>
 
 <style is:global>
   #assistant-panel {
+    --ap-w: 400px;
+    --ap-h: 600px;
     position: fixed;
-    bottom: 96px;
     right: 24px;
-    width: 380px;
-    max-height: 72vh;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow-card);
+    bottom: 96px;
+    z-index: 1100;
     display: flex;
     flex-direction: column;
-    z-index: 1100;
+    width: var(--ap-w);
+    height: min(var(--ap-h), calc(100dvh - 120px));
     overflow: hidden;
+    background:
+      radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--color-accent) 14%, transparent), transparent 55%),
+      var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sheet);
+    box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in srgb, var(--color-accent) 6%, transparent);
     opacity: 0;
     pointer-events: none;
-    transform: translateY(20px);
-    transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
+    transform: translateY(16px) scale(0.98);
+    transform-origin: 100% 100%;
+    transition: opacity 0.25s var(--ease), transform 0.35s var(--ease);
   }
   #assistant-panel[hidden] { display: none !important; }
-  #assistant-panel.assistant-panel--open {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0);
-  }
-  @media (max-width: 520px) {
-    #assistant-panel {
-      bottom: 76px;
-      right: 12px;
-      left: 12px;
-      width: auto;
-      max-height: 60vh;
-    }
-  }
-
-  .assistant-panel-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--color-border);
-    flex: none;
-  }
-  .assistant-panel-avatar {
-    width: 40px; height: 40px;
-    border-radius: 50%;
-    background: var(--color-accent);
-    color: var(--on-accent);
-    display: grid; place-items: center;
-    font-weight: 600; font-size: 1.25rem;
-    flex: none;
-  }
-  .assistant-panel-title { flex: 1; min-width: 0; margin: 0 12px; }
-  .assistant-panel-name { font-weight: 600; font-size: 1rem; color: var(--color-text-primary); }
-  .assistant-panel-status { font-size: 0.82rem; color: var(--color-text-secondary); margin-top: 2px; }
-  .assistant-panel-close {
-    width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--color-border);
-    background: var(--color-surface-elevated); color: var(--color-text-secondary);
-    cursor: pointer; font-size: 1.25rem; line-height: 1; display: grid; place-items: center; padding: 0;
-  }
-  .assistant-panel-close:hover { background: var(--color-accent); color: var(--on-accent); border-color: var(--color-accent); }
-
-  .assistant-panel-nav {
-    display: flex; gap: 0; border-bottom: 1px solid var(--color-border); flex: none;
-    overflow-x: auto;
-  }
-  .assistant-nav-item {
-    flex: 1 0 auto; padding: 10px 5px; border: none; background: transparent;
-    color: var(--color-text-secondary); font-size: 0.76rem; font-weight: 500; cursor: pointer;
-    border-bottom: 2px solid transparent; white-space: nowrap;
-  }
-  .assistant-nav-item--active { color: var(--color-accent); border-bottom-color: var(--color-accent); }
-  .assistant-nav-item:hover { color: var(--color-text-primary); background: var(--color-surface-elevated); }
-
-  /* с 3D-аватаром (96px) панель встаёт над ним */
+  #assistant-panel.assistant-panel--open { opacity: 1; pointer-events: auto; transform: none; }
+  /* с 3D-аватаром (96px) окно встаёт над ним */
   .has-avatar-widget #assistant-panel {
     bottom: calc(130px + env(safe-area-inset-bottom));
-    max-height: min(72vh, calc(100vh - 150px));
+    height: min(var(--ap-h), calc(100dvh - 160px));
+  }
+  @media (max-width: 520px) {
+    #assistant-panel, .has-avatar-widget #assistant-panel { left: 12px; right: 12px; width: auto; }
+    #assistant-panel { bottom: 76px; height: min(var(--ap-h), calc(100dvh - 96px)); }
   }
 
-  .assistant-panel-content {
-    min-height: 0;
-    flex: 1; overflow-y: auto; display: flex; flex-direction: column;
+  /* шапка */
+  .ap-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px 16px; }
+  .ap-mark {
+    flex: none; display: grid; place-items: center; width: 38px; height: 38px;
+    border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); border-radius: 12px;
+    background: var(--accent-surface); color: var(--color-accent);
   }
-  .assistant-section { display: none; padding: 16px; animation: assistant-fade 0.2s var(--ease) both; }
-  .assistant-section--active { display: flex; flex-direction: column; gap: 14px; }
-  @keyframes assistant-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .ap-mark svg { width: 20px; height: 20px; }
+  .ap-title { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+  .ap-name { font-weight: 600; font-size: 1rem; letter-spacing: -0.01em; color: var(--color-text-primary); }
+  .ap-status { font-size: 0.8rem; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ap-close {
+    flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+    border: 1px solid var(--color-border); border-radius: 50%; background: transparent; color: var(--color-text-secondary); cursor: pointer;
+    transition: color 0.25s var(--ease), border-color 0.25s var(--ease), background-color 0.25s var(--ease);
+  }
+  .ap-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .ap-close:hover { color: var(--color-text-primary); border-color: var(--color-accent); background: var(--color-surface-elevated); }
 
-  .assistant-greeting {
-    font-size: 0.92rem; color: var(--color-text-secondary); line-height: 1.5;
-    padding: 8px 12px; border-radius: var(--radius); background: var(--color-surface-elevated);
+  /* вкладки с бегущей линией */
+  .ap-tabs { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--color-border); }
+  .ap-tab {
+    position: relative; display: grid; justify-items: center; gap: 3px; padding: 9px 2px 8px;
+    border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; font-size: 0.7rem; font-weight: 500; line-height: 1.2;
+    transition: color 0.25s var(--ease), background-color 0.25s var(--ease);
   }
-  .assistant-quick-actions {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+  .ap-tab svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ap-tab:hover { color: var(--color-text-primary); background: var(--color-surface-elevated); }
+  .ap-tab.is-active { color: var(--color-accent-hover); }
+  .ap-tab-count {
+    position: absolute; top: 4px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+    background: var(--color-danger); color: #fff; font-style: normal; font-size: 0.65rem; font-weight: 700; line-height: 16px; text-align: center;
   }
-  .assistant-quick-btn {
-    display: flex; flex-direction: column; align-items: center; gap: 6px;
-    padding: 12px 8px; border: 1px solid var(--color-border); border-radius: var(--radius);
-    background: transparent; color: var(--color-text-primary); cursor: pointer; font-size: 0.82rem;
-  }
-  .assistant-quick-btn:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); }
-  .assistant-quick-icon { width: 22px; height: 22px; fill: none; stroke: var(--color-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-
-  .assistant-section-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none;
-    margin-bottom: 6px;
-  }
-  .assistant-section-title { font-size: 1rem; font-weight: 600; color: var(--color-text-primary); margin: 0; }
-  .assistant-btn-markall {
-    font-size: 0.78rem; padding: 4px 10px; border: 1px solid var(--color-border);
-    border-radius: 6px; background: transparent; color: var(--color-accent); cursor: pointer;
-  }
-  .assistant-btn-markall:hover { background: var(--color-surface-elevated); }
-
-  .assistant-notifications-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 300px; }
-  .assistant-notification-item {
-    display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
-    border-radius: var(--radius); border: 1px solid transparent; cursor: pointer;
-    background: var(--color-surface);
-  }
-  .assistant-notification-item.assistant-notification--unread {
-    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
-    border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
-  }
-  .assistant-notification-item:hover { border-color: var(--color-border); background: var(--color-surface-elevated); }
-  .assistant-notification-title { font-size: 0.9rem; font-weight: 600; color: var(--color-text-primary); }
-  .assistant-notification-body { font-size: 0.82rem; color: var(--color-text-secondary); }
-  .assistant-notification-meta {
-    display: flex; align-items: center; gap: 6px; margin-top: 4px;
-    font-size: 0.72rem; color: var(--color-text-secondary);
-  }
-  .assistant-notification-dot {
-    width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent);
+  .ap-tab-line {
+    position: absolute; left: 0; bottom: -1px; width: 25%; height: 2px; background: var(--color-accent);
+    transform: translateX(var(--ap-line, 0%)); transition: transform 0.4s var(--ease);
   }
 
-  .assistant-stats-grid {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
-  }
-  .assistant-stat-card {
-    padding: 14px 12px; border-radius: var(--radius); background: var(--color-surface-elevated);
-    border: 1px solid var(--color-border);
-  }
-  .assistant-stat-value { font-size: 1.5rem; font-weight: 600; color: var(--color-accent); }
-  .assistant-stat-label { font-size: 0.78rem; color: var(--color-text-secondary); margin-top: 2px; }
-  .assistant-attention {
-    padding: 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--color-danger) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-danger) 35%, var(--color-border));
-    font-size: 0.85rem; color: var(--color-text-primary);
-  }
-  .assistant-attention strong { display: block; margin-bottom: 4px; color: var(--color-danger); }
-  .assistant-attention ul { margin: 0; padding-left: 16px; color: var(--color-text-secondary); font-size: 0.82rem; }
+  /* содержимое: размер окна не меняется, прокручивается только оно */
+  .ap-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
+  .ap-section { display: none; padding: 16px; }
+  .ap-section.is-active { display: flex; flex-direction: column; gap: 16px; animation: ap-in 0.3s var(--ease) both; }
+  @keyframes ap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-  .assistant-help-list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
-  .assistant-instruction-item {
-    padding: 10px 12px; border-radius: var(--radius); background: var(--color-surface-elevated);
-    border: 1px solid var(--color-border);
-  }
-  .assistant-instruction-category { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--color-accent); margin-bottom: 4px; }
-  .assistant-instruction-title { font-size: 0.9rem; font-weight: 600; color: var(--color-text-primary); margin-bottom: 4px; }
-  .assistant-instruction-content { font-size: 0.82rem; color: var(--color-text-secondary); line-height: 1.5; }
+  .ap-hello { padding: 14px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background); }
+  .ap-hello-title { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; overflow-wrap: anywhere; }
+  .ap-hello-title em { font-style: normal; color: var(--color-accent-hover); }
+  .ap-hello-text { margin: 6px 0 0; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
 
-  .assistant-support-form { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; max-height: 340px; }
-  .assistant-field { display: flex; flex-direction: column; gap: 4px; }
-  .assistant-field-label { font-size: 0.82rem; font-weight: 500; color: var(--color-text-secondary); }
-  .assistant-field-input, .assistant-field-textarea, .assistant-field-select {
-    width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--color-border);
-    border-radius: var(--radius); background: var(--color-background); color: var(--color-text-primary);
-    font: inherit; font-size: 0.9rem;
+  .ap-block { display: flex; flex-direction: column; gap: 10px; }
+  .ap-block-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
+  .ap-block-head h2 { margin: 0; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-secondary); }
+  .ap-link { padding: 4px 2px; border: 0; background: none; color: var(--color-accent); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: color 0.25s var(--ease); }
+  .ap-link:hover { color: var(--color-accent-hover); }
+  .ap-link-danger { color: var(--color-danger); }
+  .ap-link-danger:hover { color: var(--color-danger); text-decoration: underline; text-underline-offset: 3px; }
+
+  .ap-list { display: flex; flex-direction: column; gap: 8px; }
+  .ap-empty { margin: 0; padding: 22px 12px; text-align: center; font-size: 0.85rem; color: var(--color-text-secondary); border: 1px dashed var(--color-border); border-radius: var(--radius-sheet); }
+
+  .ap-note {
+    position: relative; display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 2px 8px;
+    padding: 11px 10px 11px 14px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background);
+    transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease), opacity 0.3s var(--ease), transform 0.3s var(--ease);
   }
-  .assistant-field-textarea { height: auto; min-height: 90px; padding: 10px 12px; resize: vertical; }
-  .assistant-field-select { cursor: pointer; }
-  .assistant-btn-submit {
-    margin-top: 6px; padding: 10px; border: none; border-radius: var(--radius);
-    background: var(--color-accent); color: var(--on-accent); font: inherit; font-weight: 600;
-    cursor: pointer;
+  .ap-note.is-unread { border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border)); background: color-mix(in srgb, var(--color-accent) 7%, var(--color-background)); }
+  .ap-note.is-unread::before { content: ''; position: absolute; left: 5px; top: 18px; width: 5px; height: 5px; border-radius: 50%; background: var(--color-accent); }
+  .ap-note.is-link { cursor: pointer; }
+  .ap-note.is-link:hover { border-color: var(--color-accent); }
+  .ap-note.is-leaving { opacity: 0; transform: translateX(16px); }
+  .ap-note-title { font-size: 0.9rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .ap-note-body { grid-column: 1; font-size: 0.82rem; color: var(--color-text-secondary); line-height: 1.45; overflow-wrap: anywhere; }
+  .ap-note-time { grid-column: 1; margin-top: 3px; font-size: 0.72rem; color: var(--color-text-secondary); opacity: 0.85; }
+  .ap-note-del {
+    grid-column: 2; grid-row: 1 / span 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+    border: 0; border-radius: 50%; background: transparent; color: var(--color-text-secondary); cursor: pointer;
+    transition: color 0.25s var(--ease), background-color 0.25s var(--ease);
   }
-  .assistant-btn-submit:hover { background: var(--color-accent-hover); }
-  .assistant-btn-submit:disabled { opacity: 0.6; pointer-events: none; }
-  .assistant-form-status { font-size: 0.82rem; min-height: 1.2em; }
-  .assistant-form-status { color: var(--color-text-secondary); }
-  .assistant-empty { font-size: 0.85rem; color: var(--color-text-secondary); padding: 20px; text-align: center; }
-  .assistant-panel-close, .assistant-nav-item, .assistant-btn-markall, .assistant-notification-item, .assistant-btn-submit, .assistant-field-input, .assistant-field-textarea, .assistant-field-select {
-    transition: color 0.25s var(--ease), background-color 0.25s var(--ease), border-color 0.25s var(--ease);
+  .ap-note-del svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .ap-note-del:hover { color: var(--color-danger); background: color-mix(in srgb, var(--color-danger) 12%, transparent); }
+
+  .ap-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; }
+  .ap-quick-btn {
+    display: grid; justify-items: center; gap: 6px; padding: 12px 6px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet);
+    background: transparent; color: var(--color-text-primary); font-size: 0.78rem; font-weight: 500; cursor: pointer;
+    transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease), transform 0.3s var(--ease);
   }
-  .assistant-quick-btn { transition: border-color 0.3s var(--ease), background-color 0.3s var(--ease), transform 0.3s var(--ease); }
-  .assistant-quick-btn:hover { transform: translateY(-3px); }
+  .ap-quick-btn svg { width: 22px; height: 22px; fill: none; stroke: var(--color-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ap-quick-btn:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); transform: translateY(-2px); }
+
+  .ap-placeholder { margin: auto 0; display: grid; justify-items: center; gap: 10px; padding: 32px 16px; text-align: center; }
+  .ap-placeholder-icon { display: grid; place-items: center; width: 64px; height: 64px; border: 1px dashed color-mix(in srgb, var(--color-accent) 55%, var(--color-border)); border-radius: 20px; color: var(--color-accent); }
+  .ap-placeholder-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .ap-placeholder h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+  .ap-placeholder p { margin: 0; max-width: 24em; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
+
+  /* поддержка */
+  .ap-seg { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-background); }
+  .ap-seg button { flex: 1; min-height: 32px; border: 0; border-radius: 999px; background: transparent; color: var(--color-text-secondary); font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: color 0.25s var(--ease), background-color 0.25s var(--ease); }
+  .ap-seg button[aria-pressed='true'] { background: var(--color-surface-elevated); color: var(--color-accent-hover); }
+  #assistant-support-view { display: flex; flex-direction: column; gap: 14px; }
+  .ap-author { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background); font-size: 0.8rem; color: var(--color-text-secondary); line-height: 1.4; }
+  .ap-author b { display: block; color: var(--color-text-primary); font-weight: 600; font-size: 0.85rem; overflow-wrap: anywhere; }
+  .ap-author svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--color-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ap-form { display: flex; flex-direction: column; gap: 14px; }
+  .ap-intro { margin: 0; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
+  .ap-q { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .ap-q legend, .ap-q > label { padding: 0; font-size: 0.85rem; font-weight: 600; line-height: 1.4; }
+  .ap-q legend i, .ap-q > label i { color: var(--color-danger); font-style: normal; }
+  .ap-q.is-invalid .ap-input, .ap-q.is-invalid .ap-opt { border-color: var(--color-danger); }
+  .ap-input {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-background);
+    color: var(--color-text-primary); font: inherit; font-size: 0.9rem; line-height: 1.45;
+    transition: border-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
+  }
+  textarea.ap-input { min-height: 96px; resize: none; }
+  select.ap-input { height: 42px; padding-block: 0; cursor: pointer; }
+  .ap-input:hover { border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); }
+  .ap-input:focus { outline: 2px solid transparent; border-color: var(--color-accent); box-shadow: var(--ring); }
+  .ap-opt {
+    position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius);
+    background: var(--color-background); font-size: 0.88rem; cursor: pointer; transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease);
+  }
+  .ap-opt:hover { border-color: var(--color-accent); }
+  .ap-opt input { accent-color: var(--color-accent); width: 16px; height: 16px; margin: 0; flex: none; }
+  .ap-opt:has(input:checked) { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 9%, var(--color-background)); }
+  .ap-opt:has(input:focus-visible) { outline: 2px solid var(--color-accent-hover); outline-offset: 2px; }
+  .ap-submit {
+    min-height: 44px; border: 0; border-radius: var(--radius); background: var(--color-accent); color: var(--on-accent); font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer;
+    transition: background-color 0.25s var(--ease), transform 0.3s var(--ease), box-shadow 0.3s var(--ease), opacity 0.2s var(--ease);
+  }
+  .ap-submit:hover { background: var(--color-accent-hover); transform: translateY(-1px); box-shadow: var(--glow); }
+  .ap-submit:disabled { opacity: 0.6; pointer-events: none; }
+  .ap-ghost { min-height: 40px; padding: 0 14px; border: 1px solid var(--color-border); border-radius: var(--radius); background: transparent; color: var(--color-text-primary); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease); }
+  .ap-ghost:hover { border-color: var(--color-accent); background: var(--color-surface-elevated); }
+  .ap-result { min-height: 1.2em; margin: 0; font-size: 0.82rem; line-height: 1.4; color: var(--color-text-secondary); }
+  .ap-result[data-type='error'] { color: var(--color-danger); }
+  .ap-result[data-type='success'] { color: var(--color-success); }
+  .ap-done { display: grid; justify-items: center; gap: 10px; padding: 28px 12px; text-align: center; }
+  .ap-done svg { width: 52px; height: 52px; fill: none; stroke: var(--color-success); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ap-done svg circle { stroke-dasharray: 1; animation: glyph-draw 0.8s var(--ease) both; }
+  .ap-done svg path { stroke-dasharray: 1; animation: glyph-draw 0.5s var(--ease) 0.5s both; }
+  .ap-done h3 { margin: 0; font-size: 1.05rem; }
+  .ap-done p { margin: 0; font-size: 0.85rem; color: var(--color-text-secondary); line-height: 1.5; }
+
+  .ap-msg { padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sheet); background: var(--color-background); }
+  .ap-msg.is-done { opacity: 0.6; }
+  .ap-msg-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .ap-msg-who { font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
+  .ap-msg-time { flex: none; font-size: 0.72rem; color: var(--color-text-secondary); }
+  .ap-msg-mail { margin: 2px 0 8px; font-size: 0.78rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+  .ap-msg dl { margin: 0; display: grid; gap: 6px; }
+  .ap-msg dt { font-size: 0.72rem; color: var(--color-text-secondary); }
+  .ap-msg dd { margin: 0; font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ap-msg-actions { margin-top: 10px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    #assistant-panel, .ap-tab-line, .ap-note, .ap-quick-btn { transition: none !important; }
+    .ap-section.is-active, .ap-done svg * { animation: none !important; }
+    .ap-done svg * { stroke-dashoffset: 0; }
+  }
 </style>
